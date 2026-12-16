@@ -3,6 +3,7 @@ import { t } from '../../core/i18n';
 import type { ConsumableId } from '../../core/items';
 import { RES } from '../art/palette';
 import type { EnemyView } from '../entities/EnemyView';
+import { TouchControls } from '../input/touch';
 import type { Layout } from '../layout';
 import { textStyle } from '../ui/style';
 import type { GameScene } from './GameScene';
@@ -38,6 +39,7 @@ export class HudScene extends Phaser.Scene {
   private bossName!: Phaser.GameObjects.Text;
   private bossGfx!: Phaser.GameObjects.Graphics;
   private bossLag = 1;
+  touch!: TouchControls;
   private hpLag = 1;
   private shownShards = 0;
   L!: Layout;
@@ -61,6 +63,13 @@ export class HudScene extends Phaser.Scene {
     this.bossGfx = this.add.graphics();
     this.bossName = this.add.text(0, 0, '', textStyle(16, '#e8dcc4', { letterSpacing: 2 })).setOrigin(0.5, 1);
     this.buildDeathLayer();
+    this.touch = new TouchControls(this, this.gs.collector, this.gs.layout, {
+      onMenu: () => this.gs.events.emit('openMenu'),
+      onInventory: () => this.gs.events.emit('openInventory'),
+      onTouchUsed: () => this.gs.setTouchMode(),
+    });
+    this.touch.setTouchMode(this.gs.layout.touch);
+    this.events.once('shutdown', () => this.touch.destroy());
     this.shownShards = this.gs.world.player.shards;
 
     const ev = this.gs.events;
@@ -74,6 +83,7 @@ export class HudScene extends Phaser.Scene {
     on('shardsRecovered', (n: number) => this.toast(t('pickup.shards', { n })));
     on('toast', (s: string) => this.toast(s));
     on('shardsGained', (n: number) => this.popup(`+${n}`));
+    on('interactAvailable', (v: boolean) => this.touch.setInteractVisible(v));
     this.onLayout(this.gs.layout);
   }
 
@@ -86,6 +96,8 @@ export class HudScene extends Phaser.Scene {
 
   private onLayout(L: Layout): void {
     this.L = L;
+    this.touch.relayout(L);
+    this.touch.setTouchMode(L.touch);
     this.fog.setSize(L.width, L.height);
     this.vignette.setDisplaySize(L.width, L.height);
     const [bg, title, hint] = this.deathLayer.list as [Phaser.GameObjects.Rectangle, Phaser.GameObjects.Text, Phaser.GameObjects.Text];
@@ -150,6 +162,13 @@ export class HudScene extends Phaser.Scene {
     const x = L.hud.x;
     const y = L.hud.y + 58 * s;
     const g = this.quickBox.clear();
+    if (L.touch) {
+      // on touch the ITEM button carries the icon and count
+      this.touch.setQuickItem(id ? QUICK_TEX[id] : null, n);
+      this.quickIcon.setVisible(false);
+      this.quickCount.setText('');
+      return;
+    }
     g.fillStyle(C.ink, 0.7).fillRect(x, y, size, size);
     g.lineStyle(1.5, C.frame, id ? 0.8 : 0.35).strokeRect(x, y, size, size);
     if (!id) {

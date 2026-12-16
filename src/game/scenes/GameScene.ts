@@ -112,6 +112,8 @@ export class GameScene extends Phaser.Scene {
 
   /** Called by touch controls on first touch. */
   setTouchMode(): void {
+    // the next key press switches back to keyboard mode
+    this.keyboard.setActive(false);
     if (!this.usingTouch) {
       this.usingTouch = true;
       this.applyLayout();
