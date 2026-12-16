@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { deserialize, serialize, CHUNK_SIZE } from '../../src/core/save/serialize';
-import { LocalStore, MemoryStore, TelegramCloudStore, loadBest, type CloudStorageLike, type KeyValueStore } from '../../src/core/save/stores';
+import { LocalStore, MemoryStore, TelegramCloudStore, loadBest, loadStores, type CloudStorageLike, type KeyValueStore } from '../../src/core/save/stores';
 import { AutosaveScheduler, restoreRuntime } from '../../src/core/save/autosave';
 import { newWorld, playerMaxFlasks, playerMaxHp, type WorldState } from '../../src/core/world';
 import { FOREST } from '../../src/core/map';
@@ -209,4 +209,58 @@ test('TelegramCloudStore wraps callback API and writes meta last', async () => {
   expect(await s.get(['save_c0', 'nope'])).toEqual({ save_c0: 'x', nope: null });
   const bad: CloudStorageLike = { ...cloud, setItem: (_k, _v, cb) => setTimeout(() => cb?.('ERR', false)) };
   await expect(new TelegramCloudStore(bad).set({ a: '1' })).rejects.toThrow();
+});
+
+test('loadStores marks a store whose read failed as not writable', async () => {
+  const local = new MemoryStore();
+  await save(local, { ...newWorld(FOREST), savedAt: 1000 });
+  const failing: KeyValueStore = { get: () => Promise.reject(new Error('timeout')), set: async () => {}, remove: async () => {} };
+  const r = await loadStores([local, failing]);
+  expect(r.best?.world.savedAt).toBe(1000);
+  expect(r.writable).toEqual([true, false]);
+});
+
+test('loadStores keeps an empty or corrupt store writable but not one holding a newer-version save', async () => {
+  const empty = new MemoryStore();
+  const corrupt = new MemoryStore();
+  await corrupt.set({ save_meta: '{not json' });
+  const newer = new MemoryStore();
+  const rec = serialize({ ...newWorld(FOREST), savedAt: 5 });
+  const meta = JSON.parse(rec.save_meta);
+  await newer.set({ ...rec, save_meta: JSON.stringify({ ...meta, version: meta.version + 1 }) });
+  const r = await loadStores([empty, corrupt, newer]);
+  expect(r.best).toBeNull();
+  expect(r.writable).toEqual([true, true, false]);
+});
+
+test('scheduler never writes to a store the load marked unwritable', async () => {
+  const local = new MemoryStore();
+  const cloud = new CountingStore();
+  await save(cloud, { ...newWorld(FOREST), savedAt: 2000 });
+  cloud.calls = [];
+  const failingRead: KeyValueStore = { get: () => Promise.reject(new Error('timeout')), set: (i) => cloud.set(i), remove: (k) => cloud.remove(k) };
+  const { writable } = await loadStores([local, failingRead]);
+  const stores = [local, failingRead].filter((_, i) => writable[i]).map((store) => ({ store, minIntervalMs: 0 }));
+  const sch = new AutosaveScheduler({ stores, getWorld: () => newWorld(FOREST), now: () => 3000 });
+  sch.markDirty();
+  await sch.flush();
+  expect(cloud.calls).toEqual([]);
+  expect((await loadBest([cloud]))?.world.savedAt).toBe(2000);
+});
+
+test('flush writes local right away even while a cloud write hangs', async () => {
+  let w = newWorld(FOREST);
+  const local = new MemoryStore();
+  const hanging: KeyValueStore = { get: async () => ({}), set: () => new Promise(() => {}), remove: () => new Promise(() => {}) };
+  const sch = new AutosaveScheduler({
+    stores: [{ store: local, minIntervalMs: 0 }, { store: hanging, minIntervalMs: 0 }],
+    getWorld: () => w,
+    now: () => 10,
+  });
+  sch.markDirty();
+  sch.tick();
+  w = { ...w, playTimeMs: 4242 };
+  sch.markDirty();
+  await Promise.race([sch.flush(), new Promise((r) => setTimeout(r, 50))]);
+  expect((await loadBest([local]))?.world.playTimeMs).toBe(4242);
 });

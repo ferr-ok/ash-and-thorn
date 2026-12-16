@@ -4,6 +4,8 @@ import { textStyle } from '../ui/style';
 import { TextButton, blocker } from '../ui/widgets';
 import type { GameScene } from './GameScene';
 
+const SAVE_WAIT_MS = 1500;
+
 /** System menu (≡ button / Esc): resume, controls, back to title. Pauses the world — it is outside the game. */
 export class MenuScene extends Phaser.Scene {
   private gs!: GameScene;
@@ -36,10 +38,10 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private async toTitle(): Promise<void> {
-    await this.gs.saveNow();
+    // wait for the save, but never let a stuck cloud write trap the player in the menu
+    await Promise.race([this.gs.saveNow(), new Promise((r) => setTimeout(r, SAVE_WAIT_MS))]);
     this.registry.set('savedWorld', this.gs.world);
-    this.scene.stop('hud');
-    this.scene.stop('game');
+    for (const key of ['inventory', 'bonfire', 'credits', 'hud', 'game']) this.scene.stop(key);
     this.scene.start('title');
   }
 

@@ -77,7 +77,7 @@ export class InventoryScene extends Phaser.Scene {
 
   close(): void {
     this.scene.stop();
-    if (this.returnTo) this.scene.resume(this.returnTo);
+    if (this.returnTo && this.scene.isPaused(this.returnTo)) this.scene.resume(this.returnTo);
   }
 
   private owned(inv: InventoryState, tab: Tab): ItemId[] {

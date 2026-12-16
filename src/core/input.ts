@@ -35,7 +35,8 @@ export class InputCollector {
     if (this.downAt[b] !== undefined) return;
     this.downAt[b] = now;
     if (b === 'attack') this.heavyFired = false;
-    if (b === 'flask' || b === 'item' || b === 'interact') this.pending.add(b);
+    // roll starts on press: a dodge must never wait for the finger to lift
+    if (b === 'flask' || b === 'item' || b === 'interact' || b === 'roll') this.pending.add(b);
   }
 
   release(b: Button, now: number): void {
@@ -44,7 +45,6 @@ export class InputCollector {
     delete this.downAt[b];
     const held = now - t0;
     if (b === 'attack' && !this.heavyFired && held < I.heavyHoldMs) this.pending.add('light');
-    if (b === 'roll' && held < I.rollTapMaxMs) this.pending.add('roll');
     if (b === 'block' && held < I.parryTapMaxMs) this.pending.add('parry');
   }
 

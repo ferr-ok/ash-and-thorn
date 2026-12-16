@@ -121,6 +121,12 @@ export class PlayerFsm {
     return true;
   }
 
+  /** HP and flasks as they should be saved: a drink in progress counts as not taken yet, so quitting mid-drink loses nothing. */
+  persistable(): { hp: number; flasks: number } {
+    const drinking = this.action === 'flask' && !this.flaskCancelled;
+    return { hp: this.hp, flasks: this.flasks + (drinking ? 1 : 0) };
+  }
+
   restore(hp: number, flasks: number): void {
     this.hp = hp;
     this.flasks = flasks;

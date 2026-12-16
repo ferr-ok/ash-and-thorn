@@ -1,4 +1,4 @@
-import { deserialize, chunkKeys, META_KEY, parseMeta } from './serialize';
+import { deserialize, chunkKeys, META_KEY, parseMeta, SAVE_VERSION } from './serialize';
 import type { WorldState } from '../world';
 
 export interface KeyValueStore {
@@ -91,16 +91,35 @@ export async function readSave(store: KeyValueStore): Promise<WorldState | null>
   return 'world' in r ? r.world : null;
 }
 
-/** Reads every store, ignores broken ones, returns the newest valid save. */
-export async function loadBest(stores: KeyValueStore[]): Promise<{ world: WorldState; source: number } | null> {
+/**
+ * Reads every store and returns the newest valid save, plus which stores are safe to write this session.
+ * A store whose read failed (error, timeout) or that holds a save from a newer game version is not writable:
+ * writing to it could destroy progress this session never saw.
+ */
+export async function loadStores(stores: KeyValueStore[]): Promise<{ best: { world: WorldState; source: number } | null; writable: boolean[] }> {
   let best: { world: WorldState; source: number } | null = null;
+  const writable: boolean[] = [];
   for (let i = 0; i < stores.length; i++) {
     try {
-      const w = await readSave(stores[i]);
-      if (w && (!best || w.savedAt > best.world.savedAt)) best = { world: w, source: i };
+      const metaRaw = (await stores[i].get([META_KEY]))[META_KEY];
+      const meta = parseMeta(metaRaw);
+      if (meta && meta !== 'corrupt' && meta.version > SAVE_VERSION) {
+        writable.push(false);
+        continue;
+      }
+      writable.push(true);
+      if (!meta || meta === 'corrupt') continue;
+      const r = deserialize(metaRaw, await stores[i].get(chunkKeys(meta)));
+      if ('world' in r && (!best || r.world.savedAt > best.world.savedAt)) best = { world: r.world, source: i };
     } catch {
-      // A failing store must never block loading from the others.
+      // A failing store must never block loading from the others, and must not be overwritten blind.
+      writable[i] = false;
     }
   }
-  return best;
+  return { best, writable };
+}
+
+/** Reads every store, ignores broken ones, returns the newest valid save. */
+export async function loadBest(stores: KeyValueStore[]): Promise<{ world: WorldState; source: number } | null> {
+  return (await loadStores(stores)).best;
 }

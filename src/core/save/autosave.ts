@@ -45,11 +45,16 @@ export class AutosaveScheduler {
 
   /** Writes every dirty store now, ignoring intervals (app is closing or hiding). */
   async flush(): Promise<void> {
-    await this.idle();
-    const now = this.now();
-    const rec = this.snapshot(now);
-    for (const s of this.slots) if (s.dirty) this.write(s, rec, now);
-    await this.idle();
+    // Each store on its own: a slow cloud write must never hold up the local one.
+    await Promise.all(
+      this.slots.map(async (s) => {
+        if (s.inFlight) await s.inFlight;
+        if (!s.dirty) return;
+        const now = this.now();
+        this.write(s, this.snapshot(now), now);
+        await s.inFlight;
+      }),
+    );
   }
 
   async idle(): Promise<void> {

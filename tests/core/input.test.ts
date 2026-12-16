@@ -27,12 +27,16 @@ test('held attack becomes heavy at threshold, not light', () => {
   expect(i.heavy).toBe(false);
 });
 
-test('roll tap rolls, roll hold sprints', () => {
+test('roll fires on press with no input delay, holding on sprints', () => {
   const c = new InputCollector();
   c.press('roll', 0);
+  expect(c.poll(0).roll).toBe(true);
   c.release('roll', 100);
-  expect(c.poll(100).roll).toBe(true);
+  expect(c.poll(100).roll).toBe(false);
   c.press('roll', 1000);
+  const first = c.poll(1000);
+  expect(first.roll).toBe(true);
+  expect(first.sprint).toBe(false);
   expect(c.poll(1000 + I.rollTapMaxMs - 10).sprint).toBe(false);
   expect(c.poll(1000 + I.rollTapMaxMs + 10).sprint).toBe(true);
   c.release('roll', 1500);

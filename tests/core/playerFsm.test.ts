@@ -276,3 +276,20 @@ test('item use emits useItem and commits for itemUseMs', () => {
   h.run(P.itemUseMs + 10);
   expect(h.fsm.action).toBe('idle');
 });
+
+test('persistable state mid-drink keeps the flask unspent', () => {
+  const h = mk();
+  h.fsm.hp = 50;
+  h.press({ flask: true });
+  h.run(400);
+  expect(h.fsm.persistable()).toEqual({ hp: 50, flasks: 4 });
+  h.run(BALANCE.flask.drinkMs);
+  expect(h.fsm.persistable()).toEqual({ hp: 90, flasks: 3 });
+});
+
+test('persistable state after a hit cancels the drink keeps the flask spent', () => {
+  const h = mk();
+  h.press({ flask: true });
+  h.fsm.receiveHit({ damage: 10, poise: 50, from: { x: 1, y: 0 }, parryable: false }, h.time());
+  expect(h.fsm.persistable().flasks).toBe(3);
+});

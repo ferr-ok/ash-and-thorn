@@ -131,13 +131,13 @@ export class TelegramBridge {
   }
 }
 
-/** A store whose reads give up after `ms`, so a slow or hanging CloudStorage never blocks loading. */
+/** A store whose calls give up after `ms`, so a slow or hanging CloudStorage never blocks loading or saving. */
 export function withTimeout(store: KeyValueStore, ms: number): KeyValueStore {
   const race = <T>(p: Promise<T>): Promise<T> =>
     Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('store timeout')), ms))]);
   return {
     get: (keys) => race(store.get(keys)),
-    set: (items) => store.set(items),
-    remove: (keys) => store.remove(keys),
+    set: (items) => race(store.set(items)),
+    remove: (keys) => race(store.remove(keys)),
   };
 }

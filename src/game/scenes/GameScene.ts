@@ -154,14 +154,19 @@ export class GameScene extends Phaser.Scene {
     this.setupSaving();
     this.setupTelegram();
     this.events.on('openMenu', () => {
-      if (this.dying || this.scene.isActive('menu') || this.scene.isActive('bonfire') || this.scene.isActive('credits')) return;
-      if (this.scene.isActive('inventory')) (this.scene.get('inventory') as InventoryScene).close();
+      if (this.dying || this.scene.isActive('menu') || this.scene.isActive('credits')) return;
+      if (this.scene.isActive('bonfire') || this.scene.isPaused('bonfire')) return;
+      // Esc / ≡ while the bag is open just closes the bag (InventoryScene handles its own Esc too)
+      if (this.scene.isActive('inventory')) {
+        (this.scene.get('inventory') as InventoryScene).close();
+        return;
+      }
       this.scene.launch('menu');
     });
     this.events.on('openInventory', () => {
       if (this.scene.isActive('bonfire') || this.scene.isPaused('bonfire')) return;
       if (this.scene.isActive('inventory')) (this.scene.get('inventory') as InventoryScene).close();
-      else if (!this.dying) this.scene.launch('inventory');
+      else if (!this.dying) this.scene.launch('inventory', { returnTo: null }); // Phaser reuses the last launch's data when none is given
     });
 
     this.scene.launch('hud');
@@ -299,11 +304,12 @@ export class GameScene extends Phaser.Scene {
 
   /** Copies runtime state (position, hp, enemy hp) into the world object. */
   syncWorld(): WorldState {
+    const saved = this.fsm.persistable();
     const enemyHp: Record<string, number> = {};
     for (const e of this.enemies) if (!e.dead && e.brain.hp < e.brain.def.hp) enemyHp[e.id] = Math.round(e.brain.hp);
     this.world = {
       ...this.world,
-      player: { ...this.world.player, pos: { ...this.pos }, hp: Math.max(0, Math.round(this.fsm.hp)), flasks: this.fsm.flasks },
+      player: { ...this.world.player, pos: { ...this.pos }, hp: Math.max(0, Math.round(saved.hp)), flasks: saved.flasks },
       enemyHp,
     };
     return this.world;
@@ -323,6 +329,8 @@ export class GameScene extends Phaser.Scene {
     if (this.creditsAt !== null && time >= this.creditsAt && !this.paused) this.showCredits();
     if (this.paused) {
       this.collector.poll(time);
+      // bonfire level-ups and upgrades happen while paused: keep saving them
+      this.autosave?.tick();
       return;
     }
     if (time < this.hitstopUntil) return;
@@ -543,6 +551,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   damageEnemy(e: EnemyView, raw: number, poise: number, time: number, heavy: boolean): void {
+    // a knife or fire flask landing after the player fell must not change a world the death already decided
+    if (this.dying) return;
     let dmg = raw;
     const def = e.brain.def;
     const toPlayer = Math.atan2(this.pos.y - e.pos.y, this.pos.x - e.pos.x);

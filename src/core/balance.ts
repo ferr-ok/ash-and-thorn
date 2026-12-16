@@ -14,9 +14,9 @@ const weapons: Record<WeaponId, WeaponDef> = {
 };
 
 const armor: Record<ArmorId, ArmorDef> = {
-  cloak: { id: 'cloak', weight: 'light', defense: 0.05, rollMs: 450, iframeStartMs: 50, iframeEndMs: 380, rollDistance: 150, moveSpeedMult: 1.0 },
-  leather: { id: 'leather', weight: 'medium', defense: 0.15, rollMs: 500, iframeStartMs: 60, iframeEndMs: 360, rollDistance: 135, moveSpeedMult: 0.95 },
-  ironplate: { id: 'ironplate', weight: 'heavy', defense: 0.28, rollMs: 620, iframeStartMs: 80, iframeEndMs: 330, rollDistance: 110, moveSpeedMult: 0.85 },
+  cloak: { id: 'cloak', weight: 'light', defense: 0.05, rollMs: 450, iframeStartMs: 50, iframeEndMs: 350, rollDistance: 150, moveSpeedMult: 1.0 },
+  leather: { id: 'leather', weight: 'medium', defense: 0.15, rollMs: 500, iframeStartMs: 60, iframeEndMs: 330, rollDistance: 135, moveSpeedMult: 0.95 },
+  ironplate: { id: 'ironplate', weight: 'heavy', defense: 0.28, rollMs: 620, iframeStartMs: 80, iframeEndMs: 300, rollDistance: 110, moveSpeedMult: 0.85 },
 };
 
 const talismans: Record<TalismanId, TalismanMods> = {

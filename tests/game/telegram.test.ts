@@ -60,3 +60,9 @@ test('withTimeout gives up on a hanging store but passes fast reads through', as
   await mem.set({ a: '1' });
   expect(await withTimeout(mem, 20).get(['a'])).toEqual({ a: '1' });
 });
+
+test('withTimeout also gives up on a hanging write', async () => {
+  const hanging: KeyValueStore = { get: async () => ({}), set: () => new Promise(() => {}), remove: () => new Promise(() => {}) };
+  await expect(withTimeout(hanging, 20).set({ a: '1' })).rejects.toThrow('store timeout');
+  await expect(withTimeout(hanging, 20).remove(['a'])).rejects.toThrow('store timeout');
+});
