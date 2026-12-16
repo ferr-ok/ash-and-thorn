@@ -94,6 +94,7 @@ export class HudScene extends Phaser.Scene {
       this.placePrompt();
     });
     on('banner', (txt: string) => this.banner(txt));
+    on('bossPhase2', () => this.pulseVignette());
     this.onLayout(this.gs.layout);
   }
 
@@ -138,11 +139,35 @@ export class HudScene extends Phaser.Scene {
     }
   }
 
+  /** Red pulse at the screen edges when the boss roars into phase 2. */
+  private pulseVignette(): void {
+    this.vignette.setTint(0xff3a2a);
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: 1600,
+      onUpdate: (tw) => {
+        const k = tw.getValue() ?? 1;
+        const a = Math.abs(Math.sin(k * Math.PI * 3)) * (1 - k);
+        const c = Phaser.Display.Color.Interpolate.ColorWithColor(
+          Phaser.Display.Color.ValueToColor(0xffffff),
+          Phaser.Display.Color.ValueToColor(0xff3a2a),
+          100,
+          a * 100,
+        );
+        this.vignette.setTint(Phaser.Display.Color.GetColor(c.r, c.g, c.b));
+      },
+      onComplete: () => this.vignette.clearTint(),
+    });
+  }
+
   banner(text: string): void {
     const L = this.L;
     this.tweens.killTweensOf(this.bannerText);
-    this.bannerText.setText(text).setFontSize(Math.round(Math.min(36, L.width / 12))).setPosition(L.width / 2, L.height * 0.4).setAlpha(0).setScale(1.1);
-    this.tweens.add({ targets: this.bannerText, alpha: 1, scale: 1, duration: 500, ease: 'Sine.easeOut' });
+    this.bannerText.setText(text).setFontSize(Math.round(Math.min(36, L.width / 12))).setScale(1);
+    const fit = Math.min(1, (L.width * 0.86) / Math.max(1, this.bannerText.width));
+    this.bannerText.setPosition(L.width / 2, L.height * 0.4).setAlpha(0).setScale(fit * 1.08);
+    this.tweens.add({ targets: this.bannerText, alpha: 1, scale: fit, duration: 500, ease: 'Sine.easeOut' });
     this.tweens.add({ targets: this.bannerText, alpha: 0, duration: 800, delay: 2200 });
   }
 
@@ -220,7 +245,10 @@ export class HudScene extends Phaser.Scene {
   }
 
   private activeBoss(): EnemyView | undefined {
-    return this.gs.enemies.find((e) => e.isBoss && !e.dead && !['idle', 'return'].includes(e.brain.state));
+    const b = this.gs.boss;
+    if (!b || b.dead) return undefined;
+    // during the fight (gate closed) the bar always shows; otherwise only once she is awake
+    return this.gs.gateClosed || !['idle', 'return'].includes(b.brain.state) ? b : undefined;
   }
 
   private drawBossBar(): void {

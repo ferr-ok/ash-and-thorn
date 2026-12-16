@@ -138,6 +138,7 @@ export class EnemyView {
     this.dead = true;
     this.star.setVisible(false);
     this.hpBar.clear();
+    if (this.isBoss) this.tearApart();
     this.scene.tweens.add({
       targets: this.inner,
       angle: -80 * this.side,
@@ -161,10 +162,43 @@ export class EnemyView {
     this.scene.time.delayedCall(1200, () => ashes.destroy());
   }
 
+  /** The boss falls apart into its paper pieces, which drift away and fade. */
+  private tearApart(): void {
+    const parts: Phaser.GameObjects.Image[] = [];
+    const collect = (o?: Phaser.GameObjects.GameObject) => {
+      if (!o) return;
+      if (o instanceof Phaser.GameObjects.Container) o.list.forEach((c) => collect(c));
+      else if (o instanceof Phaser.GameObjects.Image) parts.push(o);
+    };
+    collect(this.inner);
+    for (const p of parts) {
+      const m = p.getWorldTransformMatrix();
+      const piece = this.scene.add
+        .image(m.tx, m.ty, p.texture.key)
+        .setOrigin(p.originX, p.originY)
+        .setScale(m.scaleX, m.scaleY)
+        .setRotation(m.rotation)
+        .setDepth(this.pos.y + 2);
+      const dir = Math.atan2(m.ty - (this.pos.y - 60), m.tx - this.pos.x) + (Math.random() - 0.5) * 0.8;
+      const dist = 40 + Math.random() * 60;
+      this.scene.tweens.add({
+        targets: piece,
+        x: m.tx + Math.cos(dir) * dist,
+        y: m.ty + Math.sin(dir) * dist + 50,
+        rotation: m.rotation + (Math.random() - 0.5) * 3,
+        alpha: 0,
+        duration: 1800 + Math.random() * 700,
+        ease: 'Cubic.easeOut',
+        onComplete: () => piece.destroy(),
+      });
+    }
+    this.inner.setVisible(false);
+  }
+
   revive(home: Vec2, hp?: number): void {
     this.dead = false;
     this.brain.reset(hp);
-    this.inner.setAngle(0).setAlpha(1).setY(0);
+    this.inner.setAngle(0).setAlpha(1).setY(0).setVisible(true);
     this.root.setVisible(true);
     this.setPosition({ ...home });
   }

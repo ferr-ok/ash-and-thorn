@@ -19,6 +19,7 @@ import {
   type WorldState,
 } from '../../core/world';
 import { RES } from '../art/palette';
+import { BossFx } from '../entities/BossFx';
 import { EnemyView } from '../entities/EnemyView';
 import type { InventoryScene } from './InventoryScene';
 import { PlayerView } from '../entities/PlayerView';
@@ -39,6 +40,10 @@ export type Interactable =
   | { kind: 'bonfire'; id: string; lit: boolean; pos: Vec2 };
 
 const BONFIRE_REACH = 56;
+const SLOWMO_MS = 600;
+const SLOWMO_FACTOR = 0.3;
+const CREDITS_AFTER_MS = 10000;
+const GODMODE = import.meta.env.DEV && new URLSearchParams(location.search).get('debug') === 'godmode';
 
 function angleDiff(a: number, b: number): number {
   let d = (a - b) % (2 * Math.PI);
@@ -77,6 +82,11 @@ export class GameScene extends Phaser.Scene {
   interactTarget: Interactable | null = null;
   private herbHeal: { perMs: number; leftMs: number } | null = null;
   private herbFx?: Phaser.GameObjects.Particles.ParticleEmitter;
+  boss?: EnemyView;
+  private bossFx?: BossFx;
+  private bossPhase: 1 | 2 = 1;
+  private slowmoUntil = 0;
+  private creditsAt: number | null = null;
 
   constructor() {
     super('game');
@@ -204,6 +214,10 @@ export class GameScene extends Phaser.Scene {
       }
       this.enemies.push(v);
     }
+    this.bossFx?.reset();
+    this.boss = this.enemies.find((e) => e.isBoss);
+    this.bossFx = this.boss ? new BossFx(this, this.boss) : undefined;
+    this.bossPhase = 1;
   }
 
   private buildBonfires(): void {
@@ -273,8 +287,10 @@ export class GameScene extends Phaser.Scene {
   // ── main loop ───────────────────────────────────────────────
 
   update(time: number, delta: number): void {
-    const dt = Math.min(delta, 50);
+    let dt = Math.min(delta, 50);
+    if (time < this.slowmoUntil) dt *= SLOWMO_FACTOR;
     this.keyboard.update();
+    if (this.creditsAt !== null && time >= this.creditsAt && !this.paused) this.showCredits();
     if (this.paused) {
       this.collector.poll(time);
       return;
@@ -286,11 +302,13 @@ export class GameScene extends Phaser.Scene {
       intent.light = intent.heavy = intent.roll = intent.flask = intent.item = intent.parry = intent.interact = false;
     }
     if (intent.item && !this.quickUsable()) intent.item = false;
+    if (GODMODE && this.fsm.action !== 'dead') this.fsm.hp = this.fsm.maxHp;
     const events = this.fsm.update(dt, time, intent);
     this.onActionChanged(intent.move);
     this.handlePlayerEvents(events);
     this.movePlayer(dt);
     this.updateEnemies(dt, time);
+    this.updateBoss();
     this.resolvePlayerAttack(time);
     this.projectiles.update(dt, {
       hitPlayer: (p) => this.projectileHitsPlayer(p, time),
@@ -405,7 +423,10 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (strikeTick) this.events.emit('enemyStrike', e, a);
-    if (!hitTest(a.shape, e.pos, e.brain.facing, this.pos, PLAYER_RADIUS)) return;
+    let shape = a.shape;
+    // the thorn line grows outward during its active phase: only the grown part hurts
+    if (e === this.boss && shape.kind === 'line' && this.bossFx) shape = { ...shape, length: shape.length * this.bossFx.lineProgress() };
+    if (!hitTest(shape, e.pos, e.brain.facing, this.pos, PLAYER_RADIUS)) return;
     const out = this.fsm.receiveHit(
       { damage: a.damage, poise: a.poise, from: { x: e.pos.x - this.pos.x, y: e.pos.y - this.pos.y }, parryable: a.parryable },
       time,
@@ -519,7 +540,7 @@ export class GameScene extends Phaser.Scene {
     const heal = this.fsm.mods.healOnKillFraction;
     if (heal > 0 && this.fsm.action !== 'dead') this.fsm.hp = Math.min(this.fsm.maxHp, this.fsm.hp + Math.round(this.fsm.maxHp * heal));
     if (r.drops.length) this.refreshPickups();
-    if (e.isBoss) this.events.emit('bossDefeated', e);
+    if (e.isBoss) this.onBossDefeated();
   }
 
 
@@ -592,6 +613,7 @@ export class GameScene extends Phaser.Scene {
       const name = t(`item.${target.item}.name`) + (count > 1 ? ` ${t('inv.count', { n: count })}` : '');
       this.events.emit('toast', t('pickup.got', { item: name }));
       this.refreshPickups();
+      if (target.item === 'thornSickle' && this.creditsAt !== null) this.creditsAt = this.time.now + 1500;
     } else if (!target.lit) {
       this.setWorld({ ...this.world, litBonfires: [...this.world.litBonfires, target.id] });
       this.setBonfireLit(target.id, true);
@@ -787,6 +809,54 @@ export class GameScene extends Phaser.Scene {
     this.herbFx = undefined;
   }
 
+
+  // ── boss ────────────────────────────────────────────────────
+
+  private updateBoss(): void {
+    const b = this.boss;
+    if (!b || b.dead) return;
+    if (!this.gateClosed && !this.world.bossDefeated && !this.dying && this.inBossArena()) this.startBossFight();
+    this.bossFx?.update();
+    if (b.brain.phase === 2 && this.bossPhase === 1) {
+      this.bossPhase = 2;
+      this.cameras.main.shake(b.brain.def.boss?.roarMs ?? 1200, 0.006);
+      this.events.emit('bossPhase2');
+      this.events.emit('haptic', 'heavy');
+      this.bossFx?.growArenaThorns(this.map.bossArena.rect);
+    }
+  }
+
+  private startBossFight(): void {
+    this.setGateClosed(true);
+    this.events.emit('toast', t('boss.gateClosed'));
+    this.events.emit('bossFight', true);
+  }
+
+  private onBossDefeated(): void {
+    const now = this.time.now;
+    this.slowmoUntil = now + SLOWMO_MS;
+    this.time.delayedCall(SLOWMO_MS, () => {
+      this.events.emit('banner', t('boss.victory'));
+      this.setGateClosed(false);
+      this.events.emit('haptic', 'success');
+    });
+    this.events.emit('bossFight', false);
+    this.creditsAt = now + CREDITS_AFTER_MS;
+  }
+
+  private showCredits(): void {
+    this.creditsAt = null;
+    this.collector.reset();
+    this.paused = true;
+    this.scene.launch('credits');
+  }
+
+  /** Called by CreditsScene's "continue exploring". */
+  leaveCredits(): void {
+    this.collector.reset();
+    this.paused = false;
+  }
+
   // ── death & respawn ─────────────────────────────────────────
 
   private onPlayerDied(): void {
@@ -809,6 +879,8 @@ export class GameScene extends Phaser.Scene {
     this.projectiles.clear();
     this.stopHerb();
     this.reviveEnemies();
+    this.bossFx?.reset();
+    this.bossPhase = 1;
     if (this.gateClosed) this.setGateClosed(false);
     this.refreshShardPile();
     this.cameras.main.centerOn(this.pos.x, this.pos.y);
