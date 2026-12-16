@@ -40,6 +40,9 @@ export class HudScene extends Phaser.Scene {
   private bossGfx!: Phaser.GameObjects.Graphics;
   private bossLag = 1;
   touch!: TouchControls;
+  private promptText!: Phaser.GameObjects.Text;
+  private promptValue: string | null = null;
+  private bannerText!: Phaser.GameObjects.Text;
   private hpLag = 1;
   private shownShards = 0;
   L!: Layout;
@@ -62,6 +65,8 @@ export class HudScene extends Phaser.Scene {
     this.quickCount = this.add.text(0, 0, '', textStyle(14)).setOrigin(1, 1);
     this.bossGfx = this.add.graphics();
     this.bossName = this.add.text(0, 0, '', textStyle(16, '#e8dcc4', { letterSpacing: 2 })).setOrigin(0.5, 1);
+    this.promptText = this.add.text(0, 0, '', textStyle(17, '#e8dcc4')).setOrigin(0.5, 1).setVisible(false);
+    this.bannerText = this.add.text(0, 0, '', textStyle(34, '#e8b07a', { letterSpacing: 4 })).setOrigin(0.5).setAlpha(0);
     this.buildDeathLayer();
     this.touch = new TouchControls(this, this.gs.collector, this.gs.layout, {
       onMenu: () => this.gs.events.emit('openMenu'),
@@ -84,6 +89,11 @@ export class HudScene extends Phaser.Scene {
     on('toast', (s: string) => this.toast(s));
     on('shardsGained', (n: number) => this.popup(`+${n}`));
     on('interactAvailable', (v: boolean) => this.touch.setInteractVisible(v));
+    on('prompt', (txt: string | null) => {
+      this.promptValue = txt;
+      this.placePrompt();
+    });
+    on('banner', (txt: string) => this.banner(txt));
     this.onLayout(this.gs.layout);
   }
 
@@ -105,9 +115,35 @@ export class HudScene extends Phaser.Scene {
     title.setPosition(L.width / 2, L.height / 2 - 10).setFontSize(Math.round(Math.min(48, L.width / 9)));
     hint.setPosition(L.width / 2, L.height / 2 + 36);
     this.toastText.setPosition(L.width / 2, L.height * 0.22);
+    this.placePrompt();
     const s = L.scale;
     this.flaskText.setFontSize(Math.round(17 * s));
     this.shardText.setFontSize(Math.round(17 * s));
+  }
+
+  private placePrompt(): void {
+    const L = this.L;
+    const txt = this.promptValue;
+    if (!txt) {
+      this.promptText.setVisible(false);
+      return;
+    }
+    this.promptText.setFontSize(Math.round(17 * L.scale)).setVisible(true);
+    const btn = L.buttons.find((b) => b.id === 'interact');
+    if (L.touch && btn) {
+      // label sits left of the interact button
+      this.promptText.setText(txt).setOrigin(1, 0.5).setPosition(btn.x - btn.r - 10, btn.y);
+    } else {
+      this.promptText.setText(`[E]  ${txt}`).setOrigin(0.5, 1).setPosition(L.width / 2, L.height - 40 * L.scale - L.safe.bottom);
+    }
+  }
+
+  banner(text: string): void {
+    const L = this.L;
+    this.tweens.killTweensOf(this.bannerText);
+    this.bannerText.setText(text).setFontSize(Math.round(Math.min(36, L.width / 12))).setPosition(L.width / 2, L.height * 0.4).setAlpha(0).setScale(1.1);
+    this.tweens.add({ targets: this.bannerText, alpha: 1, scale: 1, duration: 500, ease: 'Sine.easeOut' });
+    this.tweens.add({ targets: this.bannerText, alpha: 0, duration: 800, delay: 2200 });
   }
 
   private showDeath(): void {

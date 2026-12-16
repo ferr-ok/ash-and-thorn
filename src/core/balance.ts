@@ -63,5 +63,12 @@ export const BALANCE = {
   },
   input: { heavyHoldMs: 250, rollTapMaxMs: 200, parryTapMaxMs: 150, deadzone: 0.15 },
   consumableCap: 10,
+  consumables: {
+    throwingKnife: { damage: 18, poise: 8, range: 300, speed: 520, radius: 8 },
+    fireFlask: { damage: 45, poise: 35, radius: 50, fuseMs: 600, range: 220, speed: 320 },
+    herb: { healMs: 3000 },
+  },
+  /** Distance at which the INTERACT prompt appears for pickups and bonfires. */
+  interactRadius: 48,
   upgrade: { maxLevel: 5, damagePerLevel: 0.12, shardsPerLevel: 50 },
 };

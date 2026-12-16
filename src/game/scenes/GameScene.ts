@@ -4,18 +4,23 @@ import { moveCircle } from '../../core/collision';
 import { outgoingDamage } from '../../core/combat';
 import { hitTest } from '../../core/geometry';
 import { InputCollector } from '../../core/input';
-import { combinedMods } from '../../core/inventory';
+import { t } from '../../core/i18n';
+import { combinedMods, equip, useConsumable, type EquipSlot, type InventoryState } from '../../core/inventory';
+import type { ConsumableId, ItemId } from '../../core/items';
 import { FOREST, TILE, inRect, tileAt, tileCenter, tileOf, type MapData } from '../../core/map';
 import { PlayerFsm, type HitOutcome, type PlayerAction, type PlayerEvent } from '../../core/playerFsm';
 import { restoreRuntime } from '../../core/save/autosave';
 import { Stamina } from '../../core/stamina';
-import { damageMult, maxStamina } from '../../core/stats';
+import { damageMult, levelUp, maxStamina, type StatName } from '../../core/stats';
+import { upgradeWeapon } from '../../core/upgrade';
 import type { Vec2 } from '../../core/types';
 import {
-  addDrop, killEnemy, newWorld, playerDied, playerMaxHp, recoverShards, updateSafePos, type WorldState,
+  addDrop, killEnemy, newWorld, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
+  type WorldState,
 } from '../../core/world';
 import { RES } from '../art/palette';
 import { EnemyView } from '../entities/EnemyView';
+import type { InventoryScene } from './InventoryScene';
 import { PlayerView } from '../entities/PlayerView';
 import { Projectiles, type Projectile } from '../entities/Projectiles';
 import { KeyboardInput } from '../input/keyboard';
@@ -28,6 +33,12 @@ const SHARD_PICKUP_RADIUS = 30;
 const SOFT_LOCK_EXTRA = 40;
 /** Half-angle of the soft-lock cone around the input direction (120° total). */
 const SOFT_LOCK_HALF = Math.PI / 3;
+
+export type Interactable =
+  | { kind: 'pickup'; id: string; item: ItemId; pos: Vec2 }
+  | { kind: 'bonfire'; id: string; lit: boolean; pos: Vec2 };
+
+const BONFIRE_REACH = 56;
 
 function angleDiff(a: number, b: number): number {
   let d = (a - b) % (2 * Math.PI);
@@ -62,6 +73,10 @@ export class GameScene extends Phaser.Scene {
   private lastAction: PlayerAction = 'idle';
   private shardPile?: Phaser.GameObjects.Image;
   private safePosTimer = 0;
+  private pickups = new Map<string, Phaser.GameObjects.GameObject[]>();
+  interactTarget: Interactable | null = null;
+  private herbHeal: { perMs: number; leftMs: number } | null = null;
+  private herbFx?: Phaser.GameObjects.Particles.ParticleEmitter;
 
   constructor() {
     super('game');
@@ -80,6 +95,9 @@ export class GameScene extends Phaser.Scene {
     this.buildPlayer();
     this.spawnEnemies();
     this.refreshShardPile();
+    this.refreshPickups();
+    this.interactTarget = null;
+    this.herbHeal = null;
 
     const cam = this.cameras.main;
     cam.setBounds(0, 0, this.map.width * TILE, this.map.height * TILE);
@@ -100,6 +118,11 @@ export class GameScene extends Phaser.Scene {
       },
     });
     this.game.events.on('blur', () => this.collector.reset());
+    this.events.on('openInventory', () => {
+      if (this.scene.isActive('bonfire') || this.scene.isPaused('bonfire')) return;
+      if (this.scene.isActive('inventory')) (this.scene.get('inventory') as InventoryScene).close();
+      else if (!this.dying) this.scene.launch('inventory');
+    });
 
     this.scene.launch('hud');
   }
@@ -163,6 +186,7 @@ export class GameScene extends Phaser.Scene {
     this.fsm.weapon = BALANCE.weapons[inv.equipped.weapon];
     this.fsm.armor = BALANCE.armor[inv.equipped.armor];
     this.fsm.mods = mods;
+    this.fsm.flasks = Math.min(this.fsm.flasks, playerMaxFlasks(w));
     this.view.refreshEquipment(inv);
   }
 
@@ -261,6 +285,7 @@ export class GameScene extends Phaser.Scene {
     if (this.dying) {
       intent.light = intent.heavy = intent.roll = intent.flask = intent.item = intent.parry = intent.interact = false;
     }
+    if (intent.item && !this.quickUsable()) intent.item = false;
     const events = this.fsm.update(dt, time, intent);
     this.onActionChanged(intent.move);
     this.handlePlayerEvents(events);
@@ -272,6 +297,8 @@ export class GameScene extends Phaser.Scene {
       hitEnemy: (p) => this.projectileHitsEnemy(p, time),
     });
     this.checkShardPile();
+    this.updateInteractTarget();
+    this.tickHerb(dt);
     this.trackSafePos(dt);
     this.world.playTimeMs += dt;
 
@@ -319,8 +346,8 @@ export class GameScene extends Phaser.Scene {
       if (e.type === 'attackActive') this.slashFx();
       if (e.type === 'died') this.onPlayerDied();
       if (e.type === 'healed') this.events.emit('healed', e.amount);
-      if (e.type === 'useItem') this.events.emit('useItem');
-      if (e.type === 'interact') this.events.emit('interact');
+      if (e.type === 'useItem') this.useQuickItem();
+      if (e.type === 'interact') this.interact();
     }
   }
 
@@ -491,8 +518,273 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('shardsGained', w.player.shards - before);
     const heal = this.fsm.mods.healOnKillFraction;
     if (heal > 0 && this.fsm.action !== 'dead') this.fsm.hp = Math.min(this.fsm.maxHp, this.fsm.hp + Math.round(this.fsm.maxHp * heal));
-    if (r.drops.length) this.events.emit('dropsSpawned');
+    if (r.drops.length) this.refreshPickups();
     if (e.isBoss) this.events.emit('bossDefeated', e);
+  }
+
+
+  // ── pickups & interaction ───────────────────────────────────
+
+  private refreshPickups(): void {
+    for (const objs of this.pickups.values()) for (const o of objs) o.destroy();
+    this.pickups.clear();
+    for (const it of this.map.items) {
+      if (this.world.pickedItems.includes(it.id)) continue;
+      const c = tileCenter(it.tile);
+      const corpse = this.add.image(c.x, c.y, 'corpse').setScale(1 / RES).setDepth(c.y - 2);
+      this.pickups.set(it.id, [corpse, this.glint(c.x - 4, c.y - 6)]);
+    }
+    for (const d of this.world.extraDrops) this.pickups.set(d.id, [this.glint(d.pos.x, d.pos.y)]);
+  }
+
+  private glint(x: number, y: number): Phaser.GameObjects.Image {
+    const g = this.add.image(x, y, 'item_glint').setScale(1 / RES).setDepth(y + 1).setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: g, alpha: 0.35, scale: 0.75 / RES, duration: 650, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    return g;
+  }
+
+  /** Everything the player could interact with right now, nearest first. */
+  private findInteractable(): Interactable | null {
+    if (this.dying || this.paused) return null;
+    let best: Interactable | null = null;
+    let bestD = Infinity;
+    const consider = (cand: Interactable, reach: number) => {
+      const d = Math.hypot(cand.pos.x - this.pos.x, cand.pos.y - this.pos.y);
+      if (d <= reach && d < bestD) {
+        best = cand;
+        bestD = d;
+      }
+    };
+    for (const it of this.map.items) {
+      if (this.world.pickedItems.includes(it.id)) continue;
+      consider({ kind: 'pickup', id: it.id, item: it.item, pos: tileCenter(it.tile) }, BALANCE.interactRadius);
+    }
+    for (const d of this.world.extraDrops) consider({ kind: 'pickup', id: d.id, item: d.item, pos: d.pos }, BALANCE.interactRadius);
+    for (const b of this.map.bonfires) {
+      consider({ kind: 'bonfire', id: b.id, lit: this.world.litBonfires.includes(b.id), pos: tileCenter(b.tile) }, BONFIRE_REACH);
+    }
+    return best;
+  }
+
+  private updateInteractTarget(): void {
+    const next = this.findInteractable();
+    const key = (i: Interactable | null) => (i ? `${i.kind}:${i.id}:${i.kind === 'bonfire' ? i.lit : ''}` : '');
+    if (key(next) === key(this.interactTarget)) return;
+    this.interactTarget = next;
+    this.events.emit('interactAvailable', next !== null);
+    this.events.emit('prompt', next ? this.promptText(next) : null);
+  }
+
+  private promptText(i: Interactable): string {
+    if (i.kind === 'pickup') return t('prompt.pickup');
+    return i.lit ? t('prompt.rest') : t('prompt.light');
+  }
+
+  private interact(): void {
+    const target = this.interactTarget;
+    if (!target) return;
+    if (target.kind === 'pickup') {
+      const before = this.world;
+      this.setWorld(pickUp(this.world, target.id, this.map));
+      if (this.world === before) return;
+      const placed = this.map.items.find((i) => i.id === target.id);
+      const count = placed?.count ?? 1;
+      const name = t(`item.${target.item}.name`) + (count > 1 ? ` ${t('inv.count', { n: count })}` : '');
+      this.events.emit('toast', t('pickup.got', { item: name }));
+      this.refreshPickups();
+    } else if (!target.lit) {
+      this.setWorld({ ...this.world, litBonfires: [...this.world.litBonfires, target.id] });
+      this.setBonfireLit(target.id, true);
+      this.events.emit('banner', t('bonfire.lit'));
+      this.events.emit('haptic', 'success');
+    } else {
+      this.restAtBonfire(target.id);
+    }
+  }
+
+  /** Resting happens when the bonfire menu opens (and only then). */
+  restAtBonfire(id: string): void {
+    this.syncWorld();
+    this.setWorld(restAt(this.world, id, this.map));
+    this.refreshPlayerStats();
+    this.fsm.restore(this.world.player.hp, this.world.player.flasks);
+    this.stamina.value = this.stamina.max;
+    this.stopHerb();
+    this.projectiles.clear();
+    this.reviveEnemies();
+    this.collector.reset();
+    this.paused = true;
+    this.interactTarget = null;
+    this.events.emit('interactAvailable', false);
+    this.events.emit('prompt', null);
+    this.events.emit('rested', id);
+    this.scene.launch('bonfire', { bonfireId: id });
+  }
+
+  /** Called by BonfireScene when the player leaves the bonfire. */
+  leaveBonfire(): void {
+    this.collector.reset();
+    this.paused = false;
+  }
+
+  // ── progression (bonfire menu / inventory) ──────────────────
+
+  tryLevelUp(stat: StatName): boolean {
+    const r = levelUp(this.world.player.stats, stat, this.world.player.shards);
+    if (!r) return false;
+    this.setWorld({ ...this.world, player: { ...this.world.player, stats: r.stats, shards: r.shards } });
+    this.refreshPlayerStats();
+    // at the bonfire: top up to the new maximum
+    this.fsm.hp = this.fsm.maxHp;
+    this.stamina.value = this.stamina.max;
+    this.syncWorld();
+    return true;
+  }
+
+  tryUpgradeWeapon(): boolean {
+    const inv = this.world.player.inv;
+    const r = upgradeWeapon(inv, inv.equipped.weapon, this.world.player.shards);
+    if (!r) return false;
+    this.setWorld({ ...this.world, player: { ...this.world.player, inv: r.inv, shards: r.shards } });
+    this.events.emit('haptic', 'success');
+    return true;
+  }
+
+  /** Equipment can only change while standing or walking. Returns false (and toasts) otherwise. */
+  tryEquip(slot: EquipSlot, id: ItemId | null): boolean {
+    const a = this.fsm.action;
+    if (a !== 'idle' && a !== 'move' && !this.paused) {
+      this.events.emit('toast', t('inv.busy'));
+      return false;
+    }
+    const next: InventoryState = equip(this.world.player.inv, slot, id);
+    if (next === this.world.player.inv) return false;
+    this.setWorld({ ...this.world, player: { ...this.world.player, inv: next } });
+    this.refreshPlayerStats();
+    return true;
+  }
+
+  // ── consumables ─────────────────────────────────────────────
+
+  private quickUsable(): boolean {
+    const inv = this.world.player.inv;
+    const id = inv.equipped.quick;
+    return !!id && (inv.consumables[id] ?? 0) > 0;
+  }
+
+  private useQuickItem(): void {
+    const inv = this.world.player.inv;
+    const id = inv.equipped.quick as ConsumableId | null;
+    if (!id) return;
+    const next = useConsumable(inv, id);
+    if (!next) return;
+    this.view.throwing = id !== 'herb';
+    this.setWorld({ ...this.world, player: { ...this.world.player, inv: next } });
+    if (id === 'throwingKnife') this.throwKnife();
+    else if (id === 'fireFlask') this.throwFireFlask();
+    else this.startHerb();
+  }
+
+  /** Direction to the soft-lock target if there is one in range, else the facing. */
+  private aimAt(range: number): { dir: number; target: EnemyView | null } {
+    let best: EnemyView | null = null;
+    let bestD = Infinity;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.pos.x - this.pos.x, e.pos.y - this.pos.y);
+      if (d > range) continue;
+      const off = angleDiff(Math.atan2(e.pos.y - this.pos.y, e.pos.x - this.pos.x), this.fsm.facing);
+      if (off > SOFT_LOCK_HALF) continue;
+      if (d < bestD) {
+        bestD = d;
+        best = e;
+      }
+    }
+    const dir = best ? Math.atan2(best.pos.y - this.pos.y, best.pos.x - this.pos.x) : this.fsm.facing;
+    return { dir, target: best };
+  }
+
+  private throwKnife(): void {
+    const k = BALANCE.consumables.throwingKnife;
+    const { dir } = this.aimAt(k.range);
+    this.fsm.setFacing(dir);
+    this.projectiles.spawn({
+      texture: 'proj_knife', x: this.pos.x + Math.cos(dir) * 14, y: this.pos.y + Math.sin(dir) * 6, z: 22,
+      vx: Math.cos(dir) * k.speed, vy: Math.sin(dir) * k.speed, radius: k.radius,
+      damage: k.damage, poise: k.poise, owner: 'player', lifeMs: (k.range / k.speed) * 1000,
+    });
+  }
+
+  private throwFireFlask(): void {
+    const f = BALANCE.consumables.fireFlask;
+    const { dir, target } = this.aimAt(f.range);
+    this.fsm.setFacing(dir);
+    const land = target ? { ...target.pos } : { x: this.pos.x + Math.cos(dir) * f.range * 0.8, y: this.pos.y + Math.sin(dir) * f.range * 0.8 };
+    const secs = f.fuseMs / 1000;
+    this.projectiles.spawn({
+      texture: 'proj_fire', x: this.pos.x, y: this.pos.y, z: 24,
+      vx: (land.x - this.pos.x) / secs, vy: (land.y - this.pos.y) / secs, radius: 6,
+      damage: f.damage, poise: f.poise, owner: 'player', lifeMs: f.fuseMs, spin: 9, landAt: land,
+      onLand: (p) => this.fireBurst(p.x, p.y),
+    });
+  }
+
+  private fireBurst(x: number, y: number): void {
+    const f = BALANCE.consumables.fireFlask;
+    const time = this.time.now;
+    for (const e of this.enemies) {
+      if (e.dead) continue;
+      if (Math.hypot(e.pos.x - x, e.pos.y - y) <= f.radius + e.radius) this.damageEnemy(e, f.damage, f.poise, time, true);
+    }
+    const fx = this.add.particles(x, y, 'fx_flame', {
+      speed: { min: 30, max: 120 },
+      angle: { min: 200, max: 340 },
+      lifespan: 500,
+      quantity: 26,
+      emitting: false,
+      scale: { start: 1.3 / RES, end: 0 },
+      alpha: { start: 1, end: 0 },
+      blendMode: 'ADD',
+    });
+    fx.setDepth(y + 30);
+    fx.explode();
+    this.time.delayedCall(700, () => fx.destroy());
+    const glow = this.add.image(x, y, 'light').setScale(1.8 / RES).setBlendMode(Phaser.BlendModes.ADD).setDepth(y + 29);
+    this.tweens.add({ targets: glow, alpha: 0, duration: 450, onComplete: () => glow.destroy() });
+    this.cameras.main.shake(120, 0.004);
+  }
+
+  private startHerb(): void {
+    const ms = BALANCE.consumables.herb.healMs;
+    this.herbHeal = { perMs: (this.fsm.maxHp * BALANCE.player.herbHealFraction) / ms, leftMs: ms };
+    this.herbFx?.destroy();
+    this.herbFx = this.add.particles(0, 0, 'fx_ember', {
+      follow: this.view.root,
+      followOffset: { x: 0, y: -20 },
+      speedY: { min: -40, max: -15 },
+      speedX: { min: -12, max: 12 },
+      lifespan: 700,
+      frequency: 90,
+      tint: 0x9fd77a,
+      scale: { start: 0.8 / RES, end: 0 },
+    });
+  }
+
+  private tickHerb(dt: number): void {
+    const h = this.herbHeal;
+    if (!h) return;
+    if (this.fsm.action === 'dead') return this.stopHerb();
+    const step = Math.min(dt, h.leftMs);
+    this.fsm.hp = Math.min(this.fsm.maxHp, this.fsm.hp + h.perMs * step);
+    h.leftMs -= step;
+    this.herbFx?.setDepth(this.pos.y + 6);
+    if (h.leftMs <= 0) this.stopHerb();
+  }
+
+  private stopHerb(): void {
+    this.herbHeal = null;
+    this.herbFx?.destroy();
+    this.herbFx = undefined;
   }
 
   // ── death & respawn ─────────────────────────────────────────
@@ -515,6 +807,7 @@ export class GameScene extends Phaser.Scene {
     this.view.setPosition(this.pos.x, this.pos.y);
     this.view.sync(0);
     this.projectiles.clear();
+    this.stopHerb();
     this.reviveEnemies();
     if (this.gateClosed) this.setGateClosed(false);
     this.refreshShardPile();

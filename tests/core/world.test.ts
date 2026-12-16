@@ -7,6 +7,7 @@ import {
 import { equip, addItem } from '../../src/core/inventory';
 import { ENEMIES } from '../../src/core/enemies';
 import { BALANCE } from '../../src/core/balance';
+import { META_KEY, deserialize, serialize } from '../../src/core/save/serialize';
 
 const oak = FOREST.bonfires[0];
 const ground = tileCenter(FOREST.playerStart);
@@ -129,6 +130,17 @@ test('enemy drop becomes pickup', () => {
   w = pickUp(w, 'drop_g1_0', FOREST);
   expect(w.player.inv.weapons.spear).toBe(0);
   expect(w.extraDrops).toEqual([]);
+});
+
+test('enemy drop becomes pickup and survives save roundtrip', () => {
+  const w = addDrop(newWorld(FOREST), 'g1', 'spear', { x: 10, y: 20 });
+  const { [META_KEY]: meta, ...chunks } = serialize(w);
+  const r = deserialize(meta, chunks);
+  if (!('world' in r)) throw new Error(`load failed: ${r.error}`);
+  expect(r.world.extraDrops).toEqual([{ id: 'drop_g1_0', item: 'spear', pos: { x: 10, y: 20 } }]);
+  const after = pickUp(r.world, 'drop_g1_0', FOREST);
+  expect(after.player.inv.weapons.spear).toBe(0);
+  expect(after.extraDrops).toEqual([]);
 });
 
 test('world transitions do not mutate input', () => {

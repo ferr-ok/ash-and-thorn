@@ -2,10 +2,12 @@ import Phaser from 'phaser';
 import { BootScene } from './game/scenes/BootScene';
 import { ArtPreviewScene } from './game/scenes/ArtPreviewScene';
 import { GameScene } from './game/scenes/GameScene';
+import { BonfireScene } from './game/scenes/BonfireScene';
 import { HudScene } from './game/scenes/HudScene';
+import { InventoryScene } from './game/scenes/InventoryScene';
 
 const params = new URLSearchParams(location.search);
-const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene, GameScene, HudScene];
+const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene, GameScene, HudScene, BonfireScene, InventoryScene];
 if (import.meta.env.DEV && params.get('preview') === 'art') scenes.push(ArtPreviewScene);
 
 const game = new Phaser.Game({

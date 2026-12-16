@@ -53,7 +53,11 @@ export class PlayerView {
     this.refreshEquipment(inv);
   }
 
+  /** Whether the quick item is thrown (knife, fire flask) rather than consumed (herb). */
+  throwing = false;
+
   refreshEquipment(inv: InventoryState): void {
+    this.throwing = inv.equipped.quick === 'throwingKnife' || inv.equipped.quick === 'fireFlask';
     const armor = inv.equipped.armor;
     this.body.setTexture(`p_body_${armor}`);
     const ob = ORIGINS[`p_body_${armor}`];
@@ -155,6 +159,11 @@ export class PlayerView {
     } else if (f.action === 'parry') {
       const k = Math.min(1, f.actionTimeMs / BALANCE.player.parryWindowMs);
       armF = -2.4 + k * 0.8;
+    } else if (f.action === 'item' && this.throwing) {
+      // overhand throw with the off hand
+      const k = Math.min(1, f.actionTimeMs / BALANCE.player.itemUseMs);
+      armB = k < 0.35 ? -2.8 * (k / 0.35) : -2.8 + 4.0 * easeOut((k - 0.35) / 0.65);
+      tilt = k < 0.35 ? -0.12 * (k / 0.35) : 0.12;
     } else if (f.action === 'flask' || f.action === 'item') {
       const total = f.action === 'flask' ? BALANCE.flask.drinkMs : BALANCE.player.itemUseMs;
       const k = Math.min(1, f.actionTimeMs / total);
