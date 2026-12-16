@@ -9,7 +9,7 @@ import { combinedMods, equip, useConsumable, type EquipSlot, type InventoryState
 import type { ConsumableId, ItemId } from '../../core/items';
 import { FOREST, TILE, inRect, tileAt, tileCenter, tileOf, type MapData } from '../../core/map';
 import { PlayerFsm, type HitOutcome, type PlayerAction, type PlayerEvent } from '../../core/playerFsm';
-import { restoreRuntime } from '../../core/save/autosave';
+import { AutosaveScheduler, restoreRuntime } from '../../core/save/autosave';
 import { Stamina } from '../../core/stamina';
 import { damageMult, levelUp, maxStamina, type StatName } from '../../core/stats';
 import { upgradeWeapon } from '../../core/upgrade';
@@ -26,7 +26,9 @@ import { PlayerView } from '../entities/PlayerView';
 import { Projectiles, type Projectile } from '../entities/Projectiles';
 import { KeyboardInput } from '../input/keyboard';
 import { computeLayout, type Layout } from '../layout';
+import type { HapticKind, TelegramBridge } from '../telegram';
 import { ForestView, isBlockedTile } from '../world/ForestView';
+import type { Stores } from './BootScene';
 
 export const PLAYER_RADIUS = 12;
 const ACTIVE_RADIUS = 1100;
@@ -43,6 +45,8 @@ const BONFIRE_REACH = 56;
 const SLOWMO_MS = 600;
 const SLOWMO_FACTOR = 0.3;
 const CREDITS_AFTER_MS = 10000;
+const LOCAL_SAVE_INTERVAL_MS = 1000;
+const CLOUD_SAVE_INTERVAL_MS = 5000;
 const GODMODE = import.meta.env.DEV && new URLSearchParams(location.search).get('debug') === 'godmode';
 
 function angleDiff(a: number, b: number): number {
@@ -87,17 +91,34 @@ export class GameScene extends Phaser.Scene {
   private bossPhase: 1 | 2 = 1;
   private slowmoUntil = 0;
   private creditsAt: number | null = null;
+  autosave: AutosaveScheduler | null = null;
+  bridge: TelegramBridge | null = null;
+  /** The world as it will be after the death in progress (drop placed, back at the bonfire). Saved instead of the live state while dying. */
+  private deathWorld: WorldState | null = null;
+  private savedTile = '';
+  private savedHp = -1;
+  private savedFlasks = -1;
 
   constructor() {
     super('game');
   }
 
   create(): void {
+    // scene events outlive a restart (title → continue): drop handlers from the previous run
+    for (const ev of ['openInventory', 'openMenu', 'worldChanged', 'haptic']) this.events.removeAllListeners(ev);
     this.world = (this.registry.get('world') as WorldState | undefined) ?? newWorld(this.map);
     this.usingTouch = this.sys.game.device.input.touch;
     this.dying = false;
     this.paused = false;
     this.enemies = [];
+    this.bonfireFx.clear();
+    this.pickups.clear();
+    this.gateClosed = false;
+    this.creditsAt = null;
+    this.slowmoUntil = 0;
+    this.hitstopUntil = 0;
+    this.deathWorld = null;
+    this.bridge = (this.registry.get('bridge') as TelegramBridge | undefined) ?? null;
     this.forest = new ForestView(this, this.map);
     this.updateBlockers();
     this.projectiles = new Projectiles(this, () => this.blocked);
@@ -127,7 +148,16 @@ export class GameScene extends Phaser.Scene {
         }
       },
     });
-    this.game.events.on('blur', () => this.collector.reset());
+    const onBlur = () => this.collector.reset();
+    this.game.events.on('blur', onBlur);
+    this.events.once('shutdown', () => this.game.events.off('blur', onBlur));
+    this.setupSaving();
+    this.setupTelegram();
+    this.events.on('openMenu', () => {
+      if (this.dying || this.scene.isActive('menu') || this.scene.isActive('bonfire') || this.scene.isActive('credits')) return;
+      if (this.scene.isActive('inventory')) (this.scene.get('inventory') as InventoryScene).close();
+      this.scene.launch('menu');
+    });
     this.events.on('openInventory', () => {
       if (this.scene.isActive('bonfire') || this.scene.isPaused('bonfire')) return;
       if (this.scene.isActive('inventory')) (this.scene.get('inventory') as InventoryScene).close();
@@ -138,7 +168,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   applyLayout(): void {
-    this.layout = computeLayout(this.scale.width, this.scale.height, this.usingTouch);
+    this.layout = computeLayout(this.scale.width, this.scale.height, this.usingTouch, this.bridge?.safeArea());
     this.cameras.main.setZoom(this.layout.zoom);
     this.events.emit('layout', this.layout);
   }
@@ -270,7 +300,7 @@ export class GameScene extends Phaser.Scene {
   /** Copies runtime state (position, hp, enemy hp) into the world object. */
   syncWorld(): WorldState {
     const enemyHp: Record<string, number> = {};
-    for (const e of this.enemies) if (!e.dead && e.brain.hp < e.brain.def.hp && !e.isBoss) enemyHp[e.id] = Math.round(e.brain.hp);
+    for (const e of this.enemies) if (!e.dead && e.brain.hp < e.brain.def.hp) enemyHp[e.id] = Math.round(e.brain.hp);
     this.world = {
       ...this.world,
       player: { ...this.world.player, pos: { ...this.pos }, hp: Math.max(0, Math.round(this.fsm.hp)), flasks: this.fsm.flasks },
@@ -319,6 +349,7 @@ export class GameScene extends Phaser.Scene {
     this.tickHerb(dt);
     this.trackSafePos(dt);
     this.world.playTimeMs += dt;
+    this.trackSaveTriggers();
 
     this.view.setPosition(this.pos.x, this.pos.y);
     this.view.sync(dt);
@@ -830,6 +861,7 @@ export class GameScene extends Phaser.Scene {
     this.setGateClosed(true);
     this.events.emit('toast', t('boss.gateClosed'));
     this.events.emit('bossFight', true);
+    this.bridge?.setClosingConfirmation(true);
   }
 
   private onBossDefeated(): void {
@@ -841,6 +873,7 @@ export class GameScene extends Phaser.Scene {
       this.events.emit('haptic', 'success');
     });
     this.events.emit('bossFight', false);
+    this.bridge?.setClosingConfirmation(false);
     this.creditsAt = now + CREDITS_AFTER_MS;
   }
 
@@ -857,19 +890,95 @@ export class GameScene extends Phaser.Scene {
     this.paused = false;
   }
 
+
+  // ── saving & Telegram ───────────────────────────────────────
+
+  private setupSaving(): void {
+    const stores = this.registry.get('stores') as Stores | undefined;
+    if (!stores) {
+      this.autosave = null;
+      return;
+    }
+    const list = [{ store: stores.local, minIntervalMs: LOCAL_SAVE_INTERVAL_MS }];
+    if (stores.cloud) list.push({ store: stores.cloud, minIntervalMs: CLOUD_SAVE_INTERVAL_MS });
+    this.autosave = new AutosaveScheduler({ stores: list, getWorld: () => this.saveSnapshot(), now: Date.now });
+    this.autosave.markDirty();
+    const dirty = () => this.autosave?.markDirty();
+    this.events.on('worldChanged', dirty);
+    const flush = () => {
+      this.autosave?.markDirty();
+      void this.autosave?.flush();
+    };
+    this.game.events.on('appClose', flush);
+    this.game.events.on('hidden', flush);
+    this.events.once('shutdown', () => {
+      this.game.events.off('appClose', flush);
+      this.game.events.off('hidden', flush);
+    });
+  }
+
+  /** What goes to disk: the live world, or the post-death world while the death screen plays. */
+  private saveSnapshot(): WorldState {
+    if (this.dying && this.deathWorld) return { ...this.deathWorld, playTimeMs: this.world.playTimeMs };
+    return this.syncWorld();
+  }
+
+  /** Marks the save dirty when the player moves to another tile or hp/flasks change. */
+  private trackSaveTriggers(): void {
+    const a = this.autosave;
+    if (!a) return;
+    const tile = `${Math.floor(this.pos.x / TILE)},${Math.floor(this.pos.y / TILE)}`;
+    const hp = Math.round(this.fsm.hp);
+    if (tile !== this.savedTile || hp !== this.savedHp || this.fsm.flasks !== this.savedFlasks) {
+      this.savedTile = tile;
+      this.savedHp = hp;
+      this.savedFlasks = this.fsm.flasks;
+      a.markDirty();
+    }
+    a.tick();
+  }
+
+  /** Saves everything now and waits for the stores (used before leaving to the title screen). */
+  async saveNow(): Promise<void> {
+    if (!this.autosave) return;
+    this.autosave.markDirty();
+    await this.autosave.flush();
+  }
+
+  private setupTelegram(): void {
+    const b = this.bridge;
+    const onHaptic = (kind: HapticKind) => b?.haptic(kind);
+    this.events.on('haptic', onHaptic);
+    this.events.once('shutdown', () => this.events.off('haptic', onHaptic));
+    const relayout = () => this.applyLayout();
+    this.game.events.on('viewport', relayout);
+    this.events.once('shutdown', () => this.game.events.off('viewport', relayout));
+  }
+
   // ── death & respawn ─────────────────────────────────────────
 
   private onPlayerDied(): void {
     if (this.dying) return;
     this.dying = true;
     this.collector.reset();
+    // closing the app now must not undo the death: save the post-death world immediately
+    this.syncWorld();
+    this.deathWorld = playerDied(this.world, this.map);
+    this.autosave?.markDirty();
+    void this.autosave?.flush();
+    this.bridge?.setClosingConfirmation(false);
+    this.events.emit('haptic', 'error');
     this.events.emit('playerDied');
     this.time.delayedCall(2800, () => this.respawn());
   }
 
   respawn(): void {
-    this.syncWorld();
-    this.setWorld(playerDied(this.world, this.map));
+    if (!this.deathWorld) {
+      this.syncWorld();
+      this.deathWorld = playerDied(this.world, this.map);
+    }
+    this.setWorld(this.deathWorld);
+    this.deathWorld = null;
     this.refreshPlayerStats();
     this.fsm.restore(this.world.player.hp, this.world.player.flasks);
     this.stamina.value = this.stamina.max;

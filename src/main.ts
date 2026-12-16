@@ -6,9 +6,11 @@ import { BonfireScene } from './game/scenes/BonfireScene';
 import { CreditsScene } from './game/scenes/CreditsScene';
 import { HudScene } from './game/scenes/HudScene';
 import { InventoryScene } from './game/scenes/InventoryScene';
+import { MenuScene } from './game/scenes/MenuScene';
+import { TitleScene } from './game/scenes/TitleScene';
 
 const params = new URLSearchParams(location.search);
-const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene, GameScene, HudScene, BonfireScene, InventoryScene, CreditsScene];
+const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene, TitleScene, GameScene, HudScene, BonfireScene, InventoryScene, CreditsScene, MenuScene];
 if (import.meta.env.DEV && params.get('preview') === 'art') scenes.push(ArtPreviewScene);
 
 const game = new Phaser.Game({
@@ -21,6 +23,6 @@ const game = new Phaser.Game({
   scene: scenes,
 });
 
-game.registry.set('nextScene', params.get('preview') === 'art' ? 'artPreview' : 'game');
+game.registry.set('nextScene', params.get('preview') === 'art' ? 'artPreview' : 'title');
 
 if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
