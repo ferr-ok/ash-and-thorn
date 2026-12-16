@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { BootScene } from './game/scenes/BootScene';
 import { ArtPreviewScene } from './game/scenes/ArtPreviewScene';
+import { GameScene } from './game/scenes/GameScene';
+import { HudScene } from './game/scenes/HudScene';
 
 const params = new URLSearchParams(location.search);
-const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene];
+const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene, GameScene, HudScene];
 if (import.meta.env.DEV && params.get('preview') === 'art') scenes.push(ArtPreviewScene);
 
 const game = new Phaser.Game({
@@ -11,10 +13,11 @@ const game = new Phaser.Game({
   parent: 'game',
   backgroundColor: '#0d0b0a',
   scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
-  physics: { default: 'arcade', arcade: { gravity: { x: 0, y: 0 } } },
   input: { activePointers: 4 },
   render: { antialias: true },
   scene: scenes,
 });
 
-if (params.get('preview') === 'art') game.registry.set('nextScene', 'artPreview');
+game.registry.set('nextScene', params.get('preview') === 'art' ? 'artPreview' : 'game');
+
+if (import.meta.env.DEV) (window as unknown as { __game: Phaser.Game }).__game = game;
