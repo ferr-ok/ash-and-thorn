@@ -61,6 +61,7 @@ export const BALANCE = {
     herbHealFraction: 0.15,
     itemUseMs: 600,
   },
+  input: { heavyHoldMs: 250, rollTapMaxMs: 200, parryTapMaxMs: 150, deadzone: 0.15 },
   consumableCap: 10,
   upgrade: { maxLevel: 5, damagePerLevel: 0.12, shardsPerLevel: 50 },
 };
