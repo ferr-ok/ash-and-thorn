@@ -75,7 +75,8 @@ export class TitleScene extends Phaser.Scene {
     const title = this.add.text(W / 2, H * 0.17, t('game.title'), textStyle(46 * s, '#e8b07a', { letterSpacing: 3 })).setOrigin(0.5);
     title.setScale(Math.min(1, (W * 0.9) / title.width));
     u.push(title);
-    u.push(this.add.text(W / 2, H * 0.17 + 40 * s, t('game.subtitle'), textStyle(15 * s, '#b8ab94', { align: 'center', wordWrap: { width: W - 40 } })).setOrigin(0.5, 0));
+    const sub = this.add.text(W / 2, H * 0.17 + 40 * s, t('game.subtitle'), textStyle(15 * s, '#b8ab94', { align: 'center', wordWrap: { width: W - 40 } })).setOrigin(0.5, 0);
+    u.push(sub);
 
     const bw = Math.min(320, W - 48);
     const bh = 50 * s;
@@ -86,8 +87,9 @@ export class TitleScene extends Phaser.Scene {
     };
 
     if (this.confirming) {
-      u.push(this.add.text(W / 2, y - 10 * s, t('menu.confirmNewGame'), textStyle(16 * s, '#e8dcc4', { align: 'center', wordWrap: { width: bw } })).setOrigin(0.5, 1));
-      y += 10 * s;
+      const q = this.add.text(W / 2, sub.y + sub.height + 18 * s, t('menu.confirmNewGame'), textStyle(16 * s, '#e8dcc4', { align: 'center', wordWrap: { width: bw } })).setOrigin(0.5, 0);
+      u.push(q);
+      y = Math.max(y, q.y + q.height + 14 * s + bh / 2);
       button(t('menu.yes'), () => this.startNew());
       button(t('menu.no'), () => {
         this.confirming = false;
