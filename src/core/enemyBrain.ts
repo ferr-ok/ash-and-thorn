@@ -29,7 +29,8 @@ export class EnemyBrain {
   facing = 0;
 
   private t = 0;
-  private stateTime = 0;
+  /** Time spent in the current state (ms). */
+  stateTime = 0;
   private staggerMs = 0;
   private cooldownUntil = 0;
   private lastHitAt = -Infinity;
