@@ -50,7 +50,7 @@ const circle = (radius: number): HitShape => ({ kind: 'circle', radius });
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   // Гниловей / Rotwalker — slow, heavy, readable.
   shambler: {
-    kind: 'shambler', hp: 90, poise: 30, speed: 60, radius: 18, aggroRadius: 220, leashRadius: 500,
+    kind: 'shambler', hp: 80, poise: 30, speed: 60, radius: 18, aggroRadius: 220, leashRadius: 500,
     shards: 30, cooldownMs: 700, staggerMs: 900,
     attacks: [
       { id: 'overhead', windupMs: 900, activeMs: 150, recoveryMs: 700, damage: 28, poise: 30, shape: arc(70, 120), parryable: true, minRange: 0, maxRange: 75, weight: 2 },
@@ -92,7 +92,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   // Терновая Матрона / Thorn Matron — the boss.
   thornMatron: {
-    kind: 'thornMatron', hp: 1400, poise: 120, speed: 110, radius: 34, aggroRadius: 400, leashRadius: 2000,
+    kind: 'thornMatron', hp: 1100, poise: 120, speed: 110, radius: 34, aggroRadius: 400, leashRadius: 2000,
     shards: 2000, cooldownMs: 600, staggerMs: 1200,
     boss: { phase2At: 0.5, phase2SpeedMult: 1.25, roarMs: 1200 },
     attacks: [
