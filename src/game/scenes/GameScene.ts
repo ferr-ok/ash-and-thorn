@@ -2,7 +2,10 @@ import Phaser from 'phaser';
 import { BALANCE } from '../../core/balance';
 import { moveCircle } from '../../core/collision';
 import { outgoingDamage } from '../../core/combat';
-import { hitTest } from '../../core/geometry';
+import { fanAngles, hitTest } from '../../core/geometry';
+import type { EnemyAttackDef } from '../../core/enemies';
+import { membersToAlert, type GroupMember } from '../../core/groups';
+import { canSummon } from '../../core/summon';
 import { InputCollector } from '../../core/input';
 import { t } from '../../core/i18n';
 import { combinedMods, equip, useConsumable, type EquipSlot, type InventoryState } from '../../core/inventory';
@@ -32,6 +35,8 @@ import type { Stores } from './BootScene';
 
 export const PLAYER_RADIUS = 12;
 const ACTIVE_RADIUS = 1100;
+/** An awake elite this close shows its name and health in the HUD bar. */
+const NAMED_FOE_RANGE = 600;
 const SHARD_PICKUP_RADIUS = 30;
 const SOFT_LOCK_EXTRA = 40;
 /** Half-angle of the soft-lock cone around the input direction (120° total). */
@@ -69,6 +74,8 @@ export class GameScene extends Phaser.Scene {
   layout!: Layout;
   enemies: EnemyView[] = [];
   projectiles!: Projectiles;
+  /** Enemies killed since the last group check: their groupmates come running. */
+  private diedNow = new Set<EnemyView>();
   gateClosed = false;
   usingTouch = false;
   dying = false;
@@ -240,8 +247,10 @@ export class GameScene extends Phaser.Scene {
     this.enemies = [];
     for (const p of this.map.enemies) {
       if (p.kind === 'thornMatron' && this.world.bossDefeated) continue;
+      if (this.world.defeatedElites.includes(p.id)) continue;
       const home = tileCenter(p.tile);
-      const v = new EnemyView(this, p.id, p.kind, home, Math.random, this.world.enemyHp[p.id]);
+      const route = p.route?.map(tileCenter);
+      const v = new EnemyView(this, p.id, p.kind, home, Math.random, this.world.enemyHp[p.id], route);
       v.setPosition(home);
       if (this.world.killedEnemies.includes(p.id)) {
         v.dead = true;
@@ -306,7 +315,7 @@ export class GameScene extends Phaser.Scene {
   syncWorld(): WorldState {
     const saved = this.fsm.persistable();
     const enemyHp: Record<string, number> = {};
-    for (const e of this.enemies) if (!e.dead && e.brain.hp < e.brain.def.hp) enemyHp[e.id] = Math.round(e.brain.hp);
+    for (const e of this.enemies) if (!e.dead && !e.summoned && e.brain.hp < e.brain.def.hp) enemyHp[e.id] = Math.round(e.brain.hp);
     this.world = {
       ...this.world,
       player: { ...this.world.player, pos: { ...this.pos }, hp: Math.max(0, Math.round(saved.hp)), flasks: saved.flasks },
@@ -420,6 +429,8 @@ export class GameScene extends Phaser.Scene {
 
   private updateEnemies(dt: number, time: number): void {
     const target = this.fsm.action === 'dead' || this.dying ? null : this.pos;
+    this.expireSummons(time);
+    this.alertGroups();
     for (const e of this.enemies) {
       if (e.dead) continue;
       const far = Math.hypot(e.pos.x - this.pos.x, e.pos.y - this.pos.y) > ACTIVE_RADIUS;
@@ -450,15 +461,24 @@ export class GameScene extends Phaser.Scene {
   private resolveEnemyStrike(e: EnemyView, strikeTick: boolean, time: number): void {
     const a = e.brain.currentAttack;
     if (!a || e.brain.state !== 'active' || e.attackHitDone || this.dying) return;
+    if (a.summon) {
+      if (!strikeTick) return;
+      e.attackHitDone = true;
+      this.summonHelpers(e, a.summon, time);
+      return;
+    }
     if (a.projectile) {
       if (!strikeTick) return;
       e.attackHitDone = true;
-      const ang = Math.atan2(this.pos.y - e.pos.y, this.pos.x - e.pos.x);
-      this.projectiles.spawn({
-        texture: 'proj_orb', x: e.pos.x + Math.cos(ang) * 20, y: e.pos.y, z: 30,
-        vx: Math.cos(ang) * a.projectile.speed, vy: Math.sin(ang) * a.projectile.speed,
-        radius: a.projectile.radius, damage: a.damage, poise: a.poise, owner: 'enemy', lifeMs: 2500,
-      });
+      const pr = a.projectile;
+      const aim = Math.atan2(this.pos.y - e.pos.y, this.pos.x - e.pos.x);
+      for (const ang of fanAngles(aim, pr.count ?? 1, pr.spreadDeg ?? 0)) {
+        this.projectiles.spawn({
+          texture: 'proj_orb', x: e.pos.x + Math.cos(ang) * 20, y: e.pos.y, z: 30,
+          vx: Math.cos(ang) * pr.speed, vy: Math.sin(ang) * pr.speed,
+          radius: pr.radius, damage: a.damage, poise: a.poise, owner: 'enemy', lifeMs: 2500,
+        });
+      }
       return;
     }
     if (strikeTick) this.events.emit('enemyStrike', e, a);
@@ -570,6 +590,11 @@ export class GameScene extends Phaser.Scene {
 
   private onEnemyKilled(e: EnemyView): void {
     e.die();
+    if (e.summoned) {
+      this.diedNow.add(e);
+      return;
+    }
+    this.diedNow.add(e);
     const before = this.world.player.shards;
     const r = killEnemy(this.syncWorld(), e.id, e.kind, Math.random);
     let w = r.world;
@@ -1008,11 +1033,75 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('respawned');
   }
 
+  /** Wakes every idle groupmate of an enemy that is fighting or just died. */
+  private alertGroups(): void {
+    const placed = this.enemies.filter((e) => !e.summoned);
+    const groups = new Map(this.map.enemies.filter((p) => p.group).map((p) => [p.id, p.group!]));
+    const members: GroupMember[] = placed.map((e) => ({
+      group: groups.get(e.id),
+      engaged: !e.dead && !['idle', 'return', 'dead'].includes(e.brain.state),
+      dead: e.dead,
+      diedNow: this.diedNow.has(e),
+    }));
+    this.diedNow.clear();
+    for (const i of membersToAlert(members)) placed[i].brain.alert();
+  }
+
+  private summonHelpers(owner: EnemyView, s: NonNullable<EnemyAttackDef['summon']>, time: number): void {
+    const alive = this.enemies.filter((e) => e.summoned && !e.dead).length;
+    const n = canSummon(alive, s);
+    for (let i = 0; i < n; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const home = { x: owner.pos.x + side * 40, y: owner.pos.y + 30 };
+      const v = new EnemyView(this, `summon_${owner.id}_${time}_${i}`, s.kind, home, Math.random);
+      v.summoned = true;
+      v.expiresAt = time + s.lifeMs;
+      v.setPosition(home);
+      v.brain.alert();
+      this.enemies.push(v);
+      this.burst(home.x, home.y - 10, 'fx_ember', 8);
+    }
+  }
+
+  private expireSummons(time: number): void {
+    const gone = this.enemies.filter((e) => e.summoned && (e.dead || time >= e.expiresAt));
+    if (gone.length === 0) return;
+    for (const e of gone) {
+      if (!e.dead) e.die();
+      this.time.delayedCall(800, () => e.destroy());
+    }
+    this.enemies = this.enemies.filter((e) => !gone.includes(e));
+  }
+
+  private clearSummons(): void {
+    for (const e of this.enemies) if (e.summoned) e.destroy();
+    this.enemies = this.enemies.filter((e) => !e.summoned);
+  }
+
+  /** The foe whose name and health fill the HUD bar: the boss in its fight, else the nearest awake elite. */
+  namedFoe(): EnemyView | undefined {
+    const b = this.boss;
+    if (b && !b.dead && (this.gateClosed || !['idle', 'return'].includes(b.brain.state))) return b;
+    let best: EnemyView | undefined;
+    let bestD = NAMED_FOE_RANGE;
+    for (const e of this.enemies) {
+      if (!e.isElite || e.dead || ['idle', 'return', 'dead'].includes(e.brain.state)) continue;
+      const d = Math.hypot(e.pos.x - this.pos.x, e.pos.y - this.pos.y);
+      if (d <= bestD) {
+        best = e;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
   reviveEnemies(): void {
+    this.clearSummons();
     for (const p of this.map.enemies) {
       const v = this.enemies.find((e) => e.id === p.id);
       if (!v) continue;
       if (v.isBoss && this.world.bossDefeated) continue;
+      if (this.world.defeatedElites.includes(p.id)) continue;
       v.revive(tileCenter(p.tile));
     }
   }

@@ -2,7 +2,6 @@ import Phaser from 'phaser';
 import { t } from '../../core/i18n';
 import type { ConsumableId } from '../../core/items';
 import { RES } from '../art/palette';
-import type { EnemyView } from '../entities/EnemyView';
 import { TouchControls } from '../input/touch';
 import type { Layout } from '../layout';
 import { textStyle } from '../ui/style';
@@ -244,16 +243,9 @@ export class HudScene extends Phaser.Scene {
     this.quickCount.setFontSize(Math.round(14 * s)).setPosition(x + size - 2, y + size + 2).setText(String(n));
   }
 
-  private activeBoss(): EnemyView | undefined {
-    const b = this.gs.boss;
-    if (!b || b.dead) return undefined;
-    // during the fight (gate closed) the bar always shows; otherwise only once she is awake
-    return this.gs.gateClosed || !['idle', 'return'].includes(b.brain.state) ? b : undefined;
-  }
-
   private drawBossBar(): void {
     const g = this.bossGfx.clear();
-    const boss = this.activeBoss();
+    const boss = this.gs.namedFoe();
     if (!boss || this.gs.dying) {
       this.bossName.setText('');
       this.bossLag = 1;

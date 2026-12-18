@@ -33,11 +33,16 @@ export class EnemyView {
   private inner: Phaser.GameObjects.Container;
   private star: Phaser.GameObjects.Image;
   private hpBar: Phaser.GameObjects.Graphics;
+  /** Ground decal for wide area attacks (the Widow's ring of fire): warning ring, then flames. */
+  private areaGfx: Phaser.GameObjects.Graphics;
   private side = 1;
   private t = Math.random() * 10;
   private lastState = '';
   private hurtUntil = 0;
   dead = false;
+  /** Called up by a howl: not on the map, not saved, no shards; vanishes at expiresAt. */
+  summoned = false;
+  expiresAt = Infinity;
 
   constructor(
     private scene: Phaser.Scene,
@@ -46,9 +51,10 @@ export class EnemyView {
     home: Vec2,
     rng: Rng,
     hp?: number,
+    route?: Vec2[],
   ) {
     const def = ENEMIES[kind];
-    this.brain = new EnemyBrain(def, home, rng);
+    this.brain = new EnemyBrain(def, home, rng, route);
     if (hp !== undefined) this.brain.reset(hp);
     this.radius = def.radius;
     this.pos = { ...home };
@@ -58,6 +64,7 @@ export class EnemyView {
     this.rig = this.buildRig();
     this.star = scene.add.image(0, this.rig.topY - 6, 'fx_telegraph').setScale(1 / RES).setVisible(false).setBlendMode(Phaser.BlendModes.ADD);
     this.hpBar = scene.add.graphics();
+    this.areaGfx = scene.add.graphics().setDepth(-90000);
     this.root.add([shadow, this.inner, this.star, this.hpBar]);
   }
 
@@ -98,16 +105,17 @@ export class EnemyView {
         return { body, arm, topY: -56 };
       }
       case 'alphaHound': {
-        const body = part(s, 'e_hound_body', 0, 2);
-        const head = part(s, 'e_hound_head', 20, -20);
+        const body = part(s, 'e_alpha_body', 0, 2);
+        const head = part(s, 'e_alpha_head', 32, -30);
         add(body, head);
-        return { body, head, topY: -34 };
+        return { body, head, topY: -52 };
       }
       case 'lanternWidow': {
-        const body = part(s, 'e_lanternKeeper_body', 0, 2);
-        const arm = armOf('e_lanternKeeper_lantern', 13, -32);
+        const body = part(s, 'e_widow_body', 0, 2);
+        const arm = s.add.container(14, -40);
+        arm.add(part(s, 'e_widow_pole', 0, 0));
         add(body, arm);
-        return { body, arm, topY: -56 };
+        return { body, arm, topY: -84 };
       }
       case 'thornMatron': {
         const arm2 = armOf('boss_arm', -24, -98);
@@ -122,6 +130,11 @@ export class EnemyView {
 
   get isBoss(): boolean {
     return this.kind === 'thornMatron';
+  }
+
+  /** Named unique foe: its health shows in the HUD bar, not over its head. */
+  get isElite(): boolean {
+    return !!this.brain.def.elite;
   }
 
   setPosition(p: Vec2): void {
@@ -148,6 +161,7 @@ export class EnemyView {
 
   die(): void {
     this.dead = true;
+    this.areaGfx.clear();
     this.star.setVisible(false);
     this.hpBar.clear();
     if (this.isBoss) this.tearApart();
@@ -301,10 +315,12 @@ export class EnemyView {
       else o.clearTint();
     }
 
+    this.drawArea(b);
+
     // small health bar for regular enemies once damaged
     this.hpBar.clear();
     const def = b.def;
-    if (!this.isBoss && b.hp < def.hp && b.hp > 0) {
+    if (!this.isBoss && !this.isElite && b.hp < def.hp && b.hp > 0) {
       const w = 34;
       const y = rig.topY - 14;
       this.hpBar.fillStyle(0x000000, 0.6).fillRect(-w / 2 - 1, y - 1, w + 2, 5);
@@ -312,7 +328,26 @@ export class EnemyView {
     }
   }
 
+  private drawArea(b: EnemyBrain): void {
+    const g = this.areaGfx.clear();
+    const a = b.currentAttack;
+    if (this.isBoss || !a || a.projectile || a.summon || a.shape.kind !== 'circle' || a.shape.radius < 60) return;
+    const r = a.shape.radius;
+    const { x, y } = this.pos;
+    const ember = Phaser.Display.Color.HexStringToColor(PALETTE.ember).color;
+    if (b.state === 'windup') {
+      const k = Math.min(1, b.stateTime / a.windupMs);
+      g.lineStyle(2, ember, 0.35 + 0.45 * k).strokeCircle(x, y, r);
+      g.fillStyle(ember, 0.08 + 0.12 * k).fillCircle(x, y, r * k);
+    } else if (b.state === 'active') {
+      const flicker = 0.32 + 0.08 * Math.sin(this.t * 40);
+      g.fillStyle(ember, flicker).fillCircle(x, y, r);
+      g.lineStyle(3, Phaser.Display.Color.HexStringToColor(PALETTE.emberLight).color, 0.8).strokeCircle(x, y, r);
+    }
+  }
+
   destroy(): void {
+    this.areaGfx.destroy();
     this.root.destroy();
   }
 }

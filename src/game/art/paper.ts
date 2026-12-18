@@ -547,6 +547,81 @@ function effects(scene: Phaser.Scene): void {
   }, [0.5, 0.9]);
 }
 
+/** Старый Вожак — a hound half again as large, grey with age, scarred, with a ragged mane. */
+function alphaHound(scene: Phaser.Scene): void {
+  addTex(scene, 'e_alpha_body', 84, 48, (ctx, r) => {
+    for (const x of [18, 27, 56, 65]) {
+      cutPath(ctx, [[x - 3, 26], [x + 3, 26], [x + 2 + jit(r, 1), 46], [x - 3, 46]], r, 0.5);
+      ink(ctx, C.barkDark, 1.4);
+    }
+    const body: [number, number][] = [[8, 22], [20, 11], [44, 13], [66, 7], [78, 16], [72, 31], [46, 30], [18, 33]];
+    smoothPath(ctx, body.map(([x, y]) => [x + jit(r, 1), y + jit(r, 1)]));
+    ink(ctx, '#4a4744', 2);
+    ctx.save();
+    smoothPath(ctx, body);
+    ctx.clip();
+    specks(ctx, 84, 48, 40, r, '#8a8580', 0.45, 1.5);
+    for (let x = 30; x < 58; x += 5) line(ctx, [[x, 16], [x - 3, 28]], 1.1, C.bone);
+    // old scars
+    line(ctx, [[36, 18], [46, 25]], 1.2, C.blood);
+    line(ctx, [[50, 15], [57, 22]], 1.2, C.blood);
+    ctx.restore();
+    line(ctx, [[10, 22], [2, 13], [3, 6]], 2.6, C.ink);
+    // ragged mane over the shoulders
+    for (let x = 48; x < 74; x += 2.5) line(ctx, [[x, 11], [x - 2, 2 + jit(r, 2)]], 1.4, '#6e6a66');
+  }, [0.5, 0.92]);
+
+  addTex(scene, 'e_alpha_head', 38, 26, (ctx, r) => {
+    const pts: [number, number][] = [[2, 7], [14, 2], [35, 10], [36, 14], [17, 16], [4, 17]];
+    cutPath(ctx, pts, r, 0.6);
+    ink(ctx, '#4a4744', 1.8);
+    cutPath(ctx, [[7, 16], [32, 15], [26, 23], [8, 22]], r, 0.6);
+    ink(ctx, C.barkDark, 1.4);
+    for (let x = 12; x < 31; x += 3.5) line(ctx, [[x, 15.5], [x + 0.8, 19]], 1.2, C.bone);
+    eyes(ctx, [[17, 8]], C.emberLight, 2);
+    line(ctx, [[5, 4], [3, -1]], 2, C.ink);
+    line(ctx, [[10, 3], [9, -2]], 2, C.ink);
+  }, [0.15, 0.5]);
+}
+
+/** Фонарная Вдова — tall, under a long veil, carrying a lantern hung from a pole. */
+function lanternWidow(scene: Phaser.Scene): void {
+  addTex(scene, 'e_widow_body', 40, 78, (ctx, r) => {
+    const robe: [number, number][] = [[20, 2], [28, 9], [31, 34], [37, 76], [3, 76], [9, 34], [12, 9]];
+    cutPath(ctx, robe, r, 0.7);
+    ink(ctx, '#1d1a22', 1.8);
+    ctx.save();
+    cutPath(ctx, robe, r, 0);
+    ctx.clip();
+    hatch(ctx, 0, 20, 40, 58, 22, r, C.ink, 7, 0.45);
+    // the veil: pale gauze falling from the crown to the waist
+    ctx.globalAlpha = 0.55;
+    cutPath(ctx, [[12, 4], [28, 4], [33, 40], [7, 40]], r, 0.8);
+    ctx.fillStyle = C.paperShade;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    for (let x = 10; x < 32; x += 3) line(ctx, [[x, 8], [x + jit(r, 2), 40]], 0.6, C.paper);
+    ctx.restore();
+    eyes(ctx, [[17, 15], [23, 15]], C.lantern, 1.1);
+    for (let x = 5; x < 36; x += 4) line(ctx, [[x, 75], [x + jit(r, 1.5), 78]], 1.2, C.ink);
+  }, [0.5, 0.97]);
+
+  addTex(scene, 'e_widow_pole', 26, 96, (ctx, r) => {
+    // the pole, held near its foot, the lantern hanging from a crook at the top
+    line(ctx, [[8, 96], [8, 6], [16, 2], [20, 6]], 2.2, C.barkDark);
+    line(ctx, [[20, 6], [20, 13]], 1, C.ink);
+    ctx.save();
+    ctx.shadowColor = C.lantern;
+    ctx.shadowBlur = 14;
+    cutPath(ctx, [[14, 14], [26, 14], [25, 30], [15, 30]], r, 0.4);
+    ink(ctx, C.lantern, 1.4);
+    ctx.restore();
+    line(ctx, [[20, 14], [20, 30]], 0.8, C.ink);
+    cutPath(ctx, [[13, 12], [26, 12], [24, 15], [15, 15]], r, 0.3);
+    ink(ctx, C.iron, 1);
+  }, [0.3, 0.8]);
+}
+
 export function generatePaperTextures(scene: Phaser.Scene): void {
   hero(scene);
   weapons(scene);
@@ -554,6 +629,8 @@ export function generatePaperTextures(scene: Phaser.Scene): void {
   hound(scene);
   thornGuard(scene);
   lanternKeeper(scene);
+  alphaHound(scene);
+  lanternWidow(scene);
   matron(scene);
   effects(scene);
 }
