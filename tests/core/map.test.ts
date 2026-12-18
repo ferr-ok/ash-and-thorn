@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { FOREST, TILE, circleInsideArena, isWalkable, reachableFrom, tileAt } from '../../src/core/map';
+import { FOREST, TILE, circleInsideArena, isBlocked, isWalkable, reachableFrom, regionOf, tileAt, type MapData } from '../../src/core/map';
 import { ENEMIES } from '../../src/core/enemies';
 import type { ItemId } from '../../src/core/items';
 
@@ -77,4 +77,35 @@ test('boss fight waits until the whole player circle is past the gate', () => {
   expect(circleInsideArena(FOREST, { x, y: gateTop - r }, r)).toBe(false);
   expect(circleInsideArena(FOREST, { x, y: gateTop - r - 1 }, r)).toBe(true);
   expect(circleInsideArena(FOREST, { x, y: gateTop + 20 }, r)).toBe(false);
+});
+
+function tiny(rows: string[]): MapData {
+  return {
+    ...FOREST, width: rows[0].length, height: rows.length, tiles: rows,
+    regions: [
+      { id: 'south', nameKey: 'region.south', rects: [{ x: 0, y: 1, w: 4, h: 1 }] },
+      { id: 'river', nameKey: 'region.river', rects: [{ x: 0, y: 0, w: 4, h: 1 }] },
+    ],
+  };
+}
+
+test('isBlocked treats H and P as walls and G only when closed', () => {
+  const m = tiny(['.HP~', '#G,.']);
+  expect(isBlocked(m, { x: 0, y: 0 }, false)).toBe(false);
+  expect(isBlocked(m, { x: 1, y: 0 }, false)).toBe(true);
+  expect(isBlocked(m, { x: 2, y: 0 }, false)).toBe(true);
+  expect(isBlocked(m, { x: 3, y: 0 }, false)).toBe(true);
+  expect(isBlocked(m, { x: 0, y: 1 }, false)).toBe(true);
+  expect(isBlocked(m, { x: 1, y: 1 }, false)).toBe(false);
+  expect(isBlocked(m, { x: 1, y: 1 }, true)).toBe(true);
+  expect(isBlocked(m, { x: 2, y: 1 }, true)).toBe(false);
+  expect(isBlocked(m, { x: -1, y: 0 }, false)).toBe(true);
+  expect(isWalkable(m, { x: 1, y: 0 })).toBe(false);
+});
+
+test('regionOf returns the region whose rect contains the tile', () => {
+  const m = tiny(['....', '....']);
+  expect(regionOf(m, { x: 2, y: 1 })).toBe('south');
+  expect(regionOf(m, { x: 2, y: 0 })).toBe('river');
+  expect(regionOf(m, { x: 9, y: 9 })).toBe(null);
 });

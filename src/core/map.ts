@@ -11,16 +11,38 @@ export interface Rect {
   h: number;
 }
 
+export type RegionId = 'south' | 'river' | 'east';
+
+export interface Region {
+  id: RegionId;
+  nameKey: string;
+  rects: Rect[];
+}
+
+export interface EnemyPlacement {
+  id: string;
+  kind: EnemyKind;
+  tile: Vec2;
+  /** Patrol waypoints in tiles; route[0] equals tile. Consecutive points share a row or a column. */
+  route?: Vec2[];
+  /** Enemies of one group wake together. */
+  group?: string;
+}
+
 export interface MapData {
   width: number;
   height: number;
-  /** Legend: '#' tree/wall, '.' ground, '~' deep water, ',' thicket (slow), 'G' boss gate. */
+  /** Legend: '#' tree/wall, '.' ground, '~' deep water, ',' thicket (slow), 'G' boss gate, 'H' hut wall, 'P' palisade. */
   tiles: string[];
   bonfires: { id: string; tile: Vec2 }[];
-  enemies: { id: string; kind: EnemyKind; tile: Vec2 }[];
+  enemies: EnemyPlacement[];
   items: { id: string; item: ItemId; count: number; tile: Vec2 }[];
   bossArena: { rect: Rect; gateTile: Vec2; bossId: string };
   playerStart: Vec2;
+  regions: Region[];
+  /** One map fragment per region: picking it up reveals that region on the map. */
+  fragments: { regionId: RegionId; tile: Vec2 }[];
+  chests: { id: string; tile: Vec2; loot: { item: ItemId; count: number }[] }[];
 }
 
 export function tileAt(map: MapData, t: Vec2): string {
@@ -31,6 +53,17 @@ export function tileAt(map: MapData, t: Vec2): string {
 export function isWalkable(map: MapData, t: Vec2): boolean {
   const c = tileAt(map, t);
   return c === '.' || c === ',' || c === 'G';
+}
+
+/** Walls, trees, huts, palisade, deep water and out of bounds block movement; the gate only while closed. */
+export function isBlocked(map: MapData, t: Vec2, gateClosed: boolean): boolean {
+  const c = tileAt(map, t);
+  return c === '#' || c === '~' || c === 'H' || c === 'P' || (c === 'G' && gateClosed);
+}
+
+export function regionOf(map: MapData, t: Vec2): RegionId | null {
+  for (const r of map.regions) if (r.rects.some((rc) => inRect(t, rc))) return r.id;
+  return null;
 }
 
 export function tileCenter(t: Vec2): Vec2 {
@@ -170,4 +203,11 @@ export const FOREST: MapData = {
     { id: 'i_herb_cliff', item: 'herb', count: 2, tile: t(48, 26) },
   ],
   bossArena: { rect: { x: 19, y: 1, w: 22, h: 9 }, gateTile: t(29, 10), bossId: 'matron' },
+  regions: [
+    { id: 'south', nameKey: 'region.south', rects: [{ x: 0, y: 51, w: W, h: H - 51 }] },
+    { id: 'river', nameKey: 'region.river', rects: [{ x: 0, y: 14, w: 41, h: 37 }] },
+    { id: 'east', nameKey: 'region.east', rects: [{ x: 41, y: 0, w: W - 41, h: 51 }, { x: 0, y: 0, w: 41, h: 14 }] },
+  ],
+  fragments: [],
+  chests: [],
 };

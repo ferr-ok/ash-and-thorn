@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { mulberry32 } from '../art/canvas';
 import { RES } from '../art/palette';
-import { TILE, tileAt, tileCenter, type MapData } from '../../core/map';
+import { TILE, isBlocked, tileAt, tileCenter, type MapData } from '../../core/map';
 
 const TILESET = ['tile_ground_0', 'tile_ground_1', 'tile_ground_2', 'tile_ground_3', 'tile_canopy', 'tile_water', 'tile_thicket'];
 const IDX_CANOPY = 4;
@@ -147,7 +147,6 @@ export class ForestView {
 
 export function isBlockedTile(map: MapData, gateClosed: boolean) {
   return (tx: number, ty: number): boolean => {
-    const c = tileAt(map, { x: tx, y: ty });
-    return c === '#' || c === '~' || (c === 'G' && gateClosed);
+    return isBlocked(map, { x: tx, y: ty }, gateClosed);
   };
 }
