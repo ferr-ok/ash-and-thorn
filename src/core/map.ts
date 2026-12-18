@@ -116,12 +116,19 @@ function buildTiles(): string[] {
   // Start clearing with the Old Oak bonfire.
   fill(23, 64, 36, 76);
   fill(34, 66, 35, 67, ',');
-  // West path to the ruined hut.
-  fill(12, 69, 22, 71);
-  fill(3, 61, 13, 73);
-  g[66][7] = '#';
-  g[66][9] = '#';
-  fill(5, 61, 8, 62, '#');
+  // West: the abandoned farm. A yard ringed by a palisade, gaps east (the path) and north (a nook).
+  fill(3, 56, 18, 76);
+  fill(4, 57, 17, 57, 'P');
+  fill(4, 75, 17, 75, 'P');
+  fill(4, 57, 4, 75, 'P');
+  fill(17, 57, 17, 75, 'P');
+  fill(17, 69, 22, 71);
+  fill(10, 57, 11, 57);
+  fill(6, 59, 8, 61, 'H');
+  fill(13, 59, 15, 61, 'H');
+  fill(6, 71, 8, 73, 'H');
+  // Nook north of the farm where the first map fragment lies.
+  fill(9, 52, 12, 55);
   // North path to the hound hollow.
   fill(28, 51, 31, 63);
   fill(19, 39, 40, 50);
@@ -138,6 +145,10 @@ function buildTiles(): string[] {
   for (const [x, y] of [[12, 20], [20, 26], [36, 24], [26, 18], [40, 30], [16, 30], [9, 25], [43, 22]]) fill(x, y, x + 1, y + 1, '#');
   fill(30, 28, 33, 30, ',');
   fill(10, 16, 12, 17, ',');
+  // Widow's hollow: a walled dead end in the grove's north-west corner, entered from the east.
+  fill(13, 14, 13, 22, '#');
+  fill(5, 22, 13, 22, '#');
+  fill(13, 18, 13, 19);
   // Hidden nook with heavy armour, west of the gate path.
   fill(20, 11, 24, 13);
   // Gate path and the boss arena.
@@ -165,19 +176,37 @@ export const FOREST: MapData = {
     { id: 'gate', tile: t(30, 13) },
   ],
   enemies: [
-    { id: 's1', kind: 'shambler', tile: t(8, 68) },
-    { id: 'h1', kind: 'hound', tile: t(24, 44) },
-    { id: 'h2', kind: 'hound', tile: t(35, 47) },
-    { id: 'h3', kind: 'hound', tile: t(30, 41) },
-    { id: 'h4', kind: 'hound', tile: t(7, 43) },
+    // The abandoned farm wakes together.
+    { id: 'f1', kind: 'shambler', tile: t(8, 64), group: 'farm' },
+    { id: 'f2', kind: 'shambler', tile: t(14, 69), group: 'farm' },
+    { id: 'f3', kind: 'thornGuard', tile: t(11, 62), group: 'farm' },
+    { id: 'f4', kind: 'lanternKeeper', tile: t(13, 73), group: 'farm' },
+    { id: 'f5', kind: 'hound', tile: t(6, 67), group: 'farm', route: [t(6, 67), t(15, 67)] },
+    { id: 'f6', kind: 'lanternKeeper', tile: t(9, 58), group: 'farm' },
+    // Patrol on the north path.
+    { id: 'p1', kind: 'shambler', tile: t(29, 52), route: [t(29, 52), t(29, 62)] },
+    // The pack in the hound hollow.
+    { id: 'h1', kind: 'hound', tile: t(24, 44), group: 'pack' },
+    { id: 'h2', kind: 'hound', tile: t(35, 47), group: 'pack' },
+    { id: 'h3', kind: 'hound', tile: t(30, 41), group: 'pack' },
+    { id: 'h4', kind: 'hound', tile: t(33, 42), group: 'pack' },
+    // The Old Packleader's den on the west riverbank.
+    { id: 'alpha', kind: 'alphaHound', tile: t(7, 41) },
+    // East cliffs.
     { id: 's2', kind: 'shambler', tile: t(48, 30) },
     { id: 's3', kind: 'shambler', tile: t(49, 38) },
+    { id: 'p3', kind: 'hound', tile: t(49, 25), route: [t(49, 25), t(49, 43)] },
     { id: 'g1', kind: 'thornGuard', tile: t(53, 20) },
+    // Lantern grove.
     { id: 'l1', kind: 'lanternKeeper', tile: t(14, 24) },
     { id: 'l2', kind: 'lanternKeeper', tile: t(32, 20) },
     { id: 'l3', kind: 'lanternKeeper', tile: t(24, 30) },
-    { id: 'g2', kind: 'thornGuard', tile: t(27, 16) },
-    { id: 'g3', kind: 'thornGuard', tile: t(33, 16) },
+    { id: 'p2', kind: 'lanternKeeper', tile: t(18, 23), route: [t(18, 23), t(34, 23), t(34, 21), t(18, 21)] },
+    { id: 'widow', kind: 'lanternWidow', tile: t(8, 18) },
+    // Wardens before the gate.
+    { id: 'g2', kind: 'thornGuard', tile: t(27, 16), group: 'gate' },
+    { id: 'g3', kind: 'thornGuard', tile: t(33, 16), group: 'gate' },
+    { id: 'g4', kind: 'thornGuard', tile: t(30, 17), group: 'gate' },
     { id: 'matron', kind: 'thornMatron', tile: t(30, 5) },
   ],
   items: [
@@ -208,6 +237,10 @@ export const FOREST: MapData = {
     { id: 'river', nameKey: 'region.river', rects: [{ x: 0, y: 14, w: 41, h: 37 }] },
     { id: 'east', nameKey: 'region.east', rects: [{ x: 41, y: 0, w: W - 41, h: 51 }, { x: 0, y: 0, w: 41, h: 14 }] },
   ],
-  fragments: [],
-  chests: [],
+  fragments: [
+    { regionId: 'south', tile: t(10, 53) },
+    { regionId: 'river', tile: t(32, 33) },
+    { regionId: 'east', tile: t(42, 46) },
+  ],
+  chests: [{ id: 'farmChest', tile: t(11, 66), loot: [{ item: 'fireFlask', count: 3 }, { item: 'ember', count: 2 }] }],
 };
