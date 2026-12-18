@@ -51,14 +51,32 @@ export class EnemyBrain {
     if (route && route.length > 1) this.wp = 1;
   }
 
-  /** Where the enemy belongs right now: the waypoint a patrol is heading to, else home. Leash and return use it. */
+  /** The waypoint a patrol is heading to, else home. */
   anchor(): Vec2 {
     return this.isPatrol() ? this.route![this.wp] : this.home;
   }
 
-  /** A groupmate spotted the hero: join the fight. */
-  alert(): void {
-    if (this.state === 'idle' || this.state === 'return') this.setState('chase');
+  /**
+   * Where the leash is tied: home, or for a patrol the nearest point of the leg it is walking.
+   * Tying it to the waypoint instead would make a patrol drop a chase at once on legs longer than its leash.
+   */
+  leashPoint(self: Vec2): Vec2 {
+    if (!this.isPatrol()) return this.home;
+    const r = this.route!;
+    const a = r[(this.wp - 1 + r.length) % r.length];
+    const b = r[this.wp];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const k = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((self.x - a.x) * dx + (self.y - a.y) * dy) / len2));
+    return { x: a.x + dx * k, y: a.y + dy * k };
+  }
+
+  /** A groupmate is fighting: join in, if resting and the hero is within this enemy's leash. */
+  alert(self: Vec2, player: Vec2 | null): void {
+    if (this.state !== 'idle' || !player) return;
+    if (dist(this.leashPoint(self), player) > this.def.leashRadius) return;
+    this.setState('chase');
   }
 
   private isPatrol(): boolean {
@@ -94,12 +112,13 @@ export class EnemyBrain {
         return cmd;
 
       case 'return': {
-        const to = this.anchor();
+        const to = this.leashPoint(self);
         if (dist(self, to) <= HOME_EPS) {
           this.hp = this.def.hp;
           this.poise = this.def.poise;
           this.setState('idle');
-          return cmd;
+          // a patrol back on its route walks on in the same tick
+          return this.isPatrol() ? this.update(0, self, player) : cmd;
         }
         cmd.move = unit(self, to);
         cmd.facing = this.facing = angle(self, to);
@@ -107,7 +126,7 @@ export class EnemyBrain {
       }
 
       case 'chase': {
-        if (!player || dist(self, this.anchor()) > this.def.leashRadius) {
+        if (!player || dist(self, this.leashPoint(self)) > this.def.leashRadius) {
           this.setState('return');
           return cmd;
         }

@@ -2,7 +2,7 @@ import { BALANCE } from './balance';
 import { ENEMIES, type EnemyKind } from './enemies';
 import { addItem, combinedMods, startingInventory, type InventoryState } from './inventory';
 import type { ItemId } from './items';
-import { inRect, tileAt, tileCenter, tileOf, type MapData } from './map';
+import { inRect, isWalkable, tileAt, tileCenter, tileOf, type MapData } from './map';
 import { maxHp, startingStats, type StatLevels } from './stats';
 import type { Lang, Rng, Vec2 } from './types';
 
@@ -188,4 +188,44 @@ export function updateSafePos(w: WorldState, pos: Vec2, map: MapData, bossFightA
     for (let dx = -1; dx <= 1; dx++) if (tileAt(map, { x: t.x + dx, y: t.y + dy }) === '~') return w;
   if (bossFightActive && inRect(t, map.bossArena.rect)) return w;
   return { ...w, player: { ...w.player, lastSafePos: { ...pos } } };
+}
+
+/** The open tile centre nearest to `p` (p itself if it already stands on open ground). */
+function nearestOpen(map: MapData, p: Vec2): Vec2 {
+  const t = tileOf(p);
+  if (isWalkable(map, t)) return p;
+  for (let r = 1; r < Math.max(map.width, map.height); r++) {
+    let best: Vec2 | null = null;
+    let bestD = Infinity;
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const c = { x: t.x + dx, y: t.y + dy };
+        if (!isWalkable(map, c)) continue;
+        const cc = tileCenter(c);
+        const d = Math.hypot(cc.x - p.x, cc.y - p.y);
+        if (d < bestD) {
+          bestD = d;
+          best = cc;
+        }
+      }
+    if (best) return best;
+  }
+  return p;
+}
+
+/**
+ * Saves made before the forest was rebuilt can hold the hero, the shard drop spot or the shards
+ * themselves inside what is now a hut, palisade or wall. Move each onto the nearest open tile.
+ */
+export function unstick(w: WorldState, map: MapData): WorldState {
+  const pos = nearestOpen(map, w.player.pos);
+  const safe = nearestOpen(map, w.player.lastSafePos);
+  const shards = w.droppedShards ? nearestOpen(map, w.droppedShards.pos) : null;
+  if (pos === w.player.pos && safe === w.player.lastSafePos && shards === (w.droppedShards?.pos ?? null)) return w;
+  return {
+    ...w,
+    player: { ...w.player, pos, lastSafePos: safe },
+    droppedShards: w.droppedShards && shards ? { ...w.droppedShards, pos: shards } : w.droppedShards,
+  };
 }

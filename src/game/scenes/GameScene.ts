@@ -18,7 +18,7 @@ import { damageMult, levelUp, maxStamina, type StatName } from '../../core/stats
 import { upgradeWeapon } from '../../core/upgrade';
 import type { Vec2 } from '../../core/types';
 import {
-  addDrop, killEnemy, lightBonfire, newWorld, openChest, pickFragment, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
+  addDrop, killEnemy, lightBonfire, newWorld, openChest, pickFragment, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, unstick, updateSafePos,
   type WorldState,
 } from '../../core/world';
 import { RES } from '../art/palette';
@@ -120,7 +120,8 @@ export class GameScene extends Phaser.Scene {
   create(): void {
     // scene events outlive a restart (title → continue): drop handlers from the previous run
     for (const ev of ['openInventory', 'openMenu', 'openMap', 'worldChanged', 'haptic']) this.events.removeAllListeners(ev);
-    this.world = (this.registry.get('world') as WorldState | undefined) ?? newWorld(this.map);
+    // an older save may stand inside walls added since: put everything back on open ground
+    this.world = unstick((this.registry.get('world') as WorldState | undefined) ?? newWorld(this.map), this.map);
     this.usingTouch = this.sys.game.device.input.touch;
     this.dying = false;
     this.paused = false;
@@ -1111,7 +1112,8 @@ export class GameScene extends Phaser.Scene {
       diedNow: this.diedNow.has(e),
     }));
     this.diedNow.clear();
-    for (const i of membersToAlert(members)) placed[i].brain.alert();
+    const hero = this.fsm.action === 'dead' || this.dying ? null : this.pos;
+    for (const i of membersToAlert(members)) placed[i].brain.alert(placed[i].pos, hero);
   }
 
   private summonHelpers(owner: EnemyView, s: NonNullable<EnemyAttackDef['summon']>, time: number): void {
@@ -1124,7 +1126,7 @@ export class GameScene extends Phaser.Scene {
       v.summoned = true;
       v.expiresAt = time + s.lifeMs;
       v.setPosition(home);
-      v.brain.alert();
+      v.brain.alert(home, this.pos);
       this.enemies.push(v);
       this.burst(home.x, home.y - 10, 'fx_ember', 8);
     }

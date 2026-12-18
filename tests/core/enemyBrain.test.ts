@@ -245,10 +245,44 @@ test('leash for a patrol is measured from its current waypoint', () => {
 
 test('alert() wakes an idle enemy and ignores a dead one', () => {
   const h = mk('hound');
-  h.b.alert();
+  h.b.alert(home, { x: 400, y: 0 });
   expect(h.b.state).toBe('chase');
   const d = mk('hound');
   d.b.takeDamage(999, 0);
-  d.b.alert();
+  d.b.alert(home, { x: 400, y: 0 });
   expect(d.b.state).toBe('dead');
+});
+
+test('alert() ignores a hero beyond the leash and an enemy already returning', () => {
+  const h = mk('hound');
+  h.b.alert(home, { x: ENEMIES.hound.leashRadius + 50, y: 0 });
+  expect(h.b.state).toBe('idle');
+  h.b.update(10, home, { x: 100, y: 0 });
+  expect(h.b.state).toBe('chase');
+  h.b.update(10, home, null);
+  expect(h.b.state).toBe('return');
+  h.b.alert({ x: 50, y: 0 }, { x: 100, y: 0 });
+  expect(h.b.state).toBe('return');
+});
+
+test('a patrol that spots the hero early on a leg longer than its leash keeps chasing', () => {
+  const route = [{ x: 0, y: 0 }, { x: 1000, y: 0 }];
+  const b = new EnemyBrain(ENEMIES.shambler, route[0], () => 0, route);
+  const self = { x: 50, y: 0 };
+  b.update(10, self, { x: 50, y: 150 });
+  expect(b.state).toBe('chase');
+  for (let i = 0; i < 5; i++) b.update(10, self, { x: 50, y: 150 });
+  expect(b.state).not.toBe('return');
+});
+
+test('a patrol gives up once dragged a leash away from its route, and returns to the route', () => {
+  const route = [{ x: 0, y: 0 }, { x: 1000, y: 0 }];
+  const b = new EnemyBrain(ENEMIES.shambler, route[0], () => 0, route);
+  const far = { x: 400, y: ENEMIES.shambler.leashRadius + 20 };
+  b.update(10, far, { x: 400, y: far.y + 50 });
+  b.update(10, far, { x: 400, y: far.y + 50 });
+  expect(b.state).toBe('return');
+  const c = b.update(10, far, { x: 400, y: far.y + 50 });
+  expect(c.move.y).toBeLessThan(0); // straight back to the route
+  expect(Math.abs(c.move.x)).toBeLessThan(0.01);
 });

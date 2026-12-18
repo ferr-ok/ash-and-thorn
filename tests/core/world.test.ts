@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
-import { FOREST, TILE, tileCenter } from '../../src/core/map';
+import { FOREST, TILE, isWalkable, tileAt, tileCenter, tileOf } from '../../src/core/map';
 import {
+  unstick,
   addDrop, killEnemy, lightBonfire, newWorld, openChest, pickFragment, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
   type WorldState,
 } from '../../src/core/world';
@@ -202,4 +203,23 @@ test('killing an elite records it in defeatedElites once', () => {
   let { world } = killEnemy(newWorld(FOREST), 'a1', 'alphaHound', () => 0);
   ({ world } = killEnemy(world, 'a1', 'alphaHound', () => 0));
   expect(world.defeatedElites).toEqual(['a1']);
+});
+
+test('unstick moves a hero, safe spot and shards saved inside v1.1 walls onto the nearest open tile', () => {
+  // (4,65) was open ground in v1 and is the farm palisade now
+  const inWall = tileCenter({ x: 4, y: 65 });
+  expect(tileAt(FOREST, { x: 4, y: 65 })).toBe('P');
+  const w0 = newWorld(FOREST);
+  const w = { ...w0, player: { ...w0.player, pos: inWall, lastSafePos: inWall }, droppedShards: { pos: inWall, amount: 40 } };
+  const u = unstick(w, FOREST);
+  for (const p of [u.player.pos, u.player.lastSafePos, u.droppedShards!.pos]) {
+    expect(isWalkable(FOREST, tileOf(p))).toBe(true);
+    expect(Math.hypot(p.x - inWall.x, p.y - inWall.y)).toBeLessThanOrEqual(TILE * 1.5);
+  }
+  expect(u.droppedShards!.amount).toBe(40);
+});
+
+test('unstick leaves positions on open ground untouched', () => {
+  const w = newWorld(FOREST);
+  expect(unstick(w, FOREST)).toBe(w);
 });

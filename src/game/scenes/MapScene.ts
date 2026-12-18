@@ -25,7 +25,13 @@ const COLORS: Record<string, number> = {
  */
 export class MapScene extends Phaser.Scene {
   private gs!: GameScene;
-  private content!: Phaser.GameObjects.Container;
+  /** Paper and tiles: drawn on open, on resize and when a fragment is found. */
+  private base!: Phaser.GameObjects.Graphics;
+  /** Bonfires, shards and the hero: redrawn a few times a second. */
+  private marks!: Phaser.GameObjects.Graphics;
+  private title!: Phaser.GameObjects.Text;
+  private hint!: Phaser.GameObjects.Text;
+  private frame = { x0: 0, y0: 0, ts: 1 };
 
   constructor() {
     super('worldmap');
@@ -35,31 +41,32 @@ export class MapScene extends Phaser.Scene {
     this.gs = this.scene.get('game') as GameScene;
     const shade = blocker(this, 0.6);
     shade.on('pointerup', () => this.close());
-    this.content = this.add.container(0, 0);
-    this.render();
-    this.scale.on('resize', this.render, this);
-    this.gs.events.on('worldChanged', this.render, this);
+    this.base = this.add.graphics();
+    this.marks = this.add.graphics();
+    this.title = this.add.text(0, 0, t('map.title'), textStyle(24, '#e8dcc4', { letterSpacing: 3 })).setOrigin(0.5);
+    this.hint = this.add.text(0, 0, t('map.hint'), textStyle(14, '#c9b99b')).setOrigin(0.5, 0);
+    this.drawBase();
+    this.scale.on('resize', this.drawBase, this);
+    this.gs.events.on('worldChanged', this.drawBase, this);
     this.events.once('shutdown', () => {
-      this.scale.off('resize', this.render, this);
-      this.gs.events.off('worldChanged', this.render, this);
+      this.scale.off('resize', this.drawBase, this);
+      this.gs.events.off('worldChanged', this.drawBase, this);
     });
     // M is a toggle handled by the game scene; Esc is also caught there first, this is a fallback
     this.input.keyboard!.on('keydown-ESC', () => this.close());
   }
 
   update(): void {
-    // the player keeps moving underneath: redraw the markers a few times a second
-    if (this.game.getFrame() % 10 === 0) this.render();
+    // the hero keeps moving underneath
+    if (this.game.getFrame() % 10 === 0) this.drawMarks();
   }
 
   close(): void {
     this.scene.stop();
   }
 
-  private render(): void {
-    this.content.removeAll(true);
+  private drawBase(): void {
     const map = this.gs.map;
-    const w = this.gs.world;
     const W = this.scale.width;
     const H = this.scale.height;
     const s = this.gs.layout.scale;
@@ -71,18 +78,27 @@ export class MapScene extends Phaser.Scene {
     const mh = ts * map.height;
     const x0 = Math.round((W - mw) / 2);
     const y0 = Math.round(head + (H - head - mh - 24 * s) / 2);
+    this.frame = { x0, y0, ts };
 
-    const g = this.add.graphics();
+    const g = this.base.clear();
     g.fillStyle(PAPER, 1).fillRect(x0 - 8 * s, y0 - 8 * s, mw + 16 * s, mh + 16 * s);
     g.lineStyle(2 * s, PAPER_DARK, 1).strokeRect(x0 - 8 * s, y0 - 8 * s, mw + 16 * s, mh + 16 * s);
-    const open = revealedTiles(map, w.mapRegions);
+    const open = revealedTiles(map, this.gs.world.mapRegions);
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const c = open[y][x] ? (COLORS[tileAt(map, { x, y })] ?? COLORS['#']) : FOG;
         g.fillStyle(c, 1).fillRect(x0 + x * ts, y0 + y * ts, ts, ts);
       }
     }
-    for (const m of mapMarkers(map, w, this.gs.pos)) {
+    this.title.setPosition(W / 2, 66 * s).setFontSize(Math.round(24 * s));
+    this.hint.setPosition(W / 2, y0 + mh + 12 * s).setFontSize(Math.round(14 * s));
+    this.drawMarks();
+  }
+
+  private drawMarks(): void {
+    const { x0, y0, ts } = this.frame;
+    const g = this.marks.clear();
+    for (const m of mapMarkers(this.gs.map, this.gs.world, this.gs.pos)) {
       const cx = x0 + (m.tile.x + 0.5) * ts;
       const cy = y0 + (m.tile.y + 0.5) * ts;
       const r = Math.max(4, ts * 0.9);
@@ -97,8 +113,5 @@ export class MapScene extends Phaser.Scene {
         g.fillStyle(0xe8dcc4, 1).fillCircle(cx, cy, r * 0.55);
       }
     }
-    const title = this.add.text(W / 2, 66 * s, t('map.title'), textStyle(24 * s, '#e8dcc4', { letterSpacing: 3 })).setOrigin(0.5);
-    const hint = this.add.text(W / 2, y0 + mh + 12 * s, t('map.hint'), textStyle(14 * s, '#c9b99b')).setOrigin(0.5, 0);
-    this.content.add([g, title, hint]);
   }
 }
