@@ -1,6 +1,6 @@
 export type WeaponId = 'dagger' | 'sword' | 'axe' | 'spear' | 'thornSickle';
 export type ArmorId = 'cloak' | 'leather' | 'ironplate';
-export type TalismanId = 'greedCharm' | 'quickBreath' | 'ironSkin' | 'bloodPact' | 'featherStep';
+export type TalismanId = 'greedCharm' | 'quickBreath' | 'ironSkin' | 'bloodPact' | 'featherStep' | 'alphaFang' | 'widowVeil';
 export type ConsumableId = 'throwingKnife' | 'fireFlask' | 'herb';
 export type MaterialId = 'ember';
 export type ItemId = WeaponId | ArmorId | TalismanId | ConsumableId | MaterialId;
@@ -49,7 +49,7 @@ export interface TalismanMods {
 const KINDS: Record<ItemId, ItemKind> = {
   dagger: 'weapon', sword: 'weapon', axe: 'weapon', spear: 'weapon', thornSickle: 'weapon',
   cloak: 'armor', leather: 'armor', ironplate: 'armor',
-  greedCharm: 'talisman', quickBreath: 'talisman', ironSkin: 'talisman', bloodPact: 'talisman', featherStep: 'talisman',
+  greedCharm: 'talisman', quickBreath: 'talisman', ironSkin: 'talisman', bloodPact: 'talisman', featherStep: 'talisman', alphaFang: 'talisman', widowVeil: 'talisman',
   throwingKnife: 'consumable', fireFlask: 'consumable', herb: 'consumable',
   ember: 'material',
 };

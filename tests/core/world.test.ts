@@ -197,3 +197,9 @@ test('killing a non-elite does not touch defeatedElites', () => {
   const { world } = killEnemy(newWorld(FOREST), 's1', 'shambler', () => 0.99);
   expect(world.defeatedElites).toEqual([]);
 });
+
+test('killing an elite records it in defeatedElites once', () => {
+  let { world } = killEnemy(newWorld(FOREST), 'a1', 'alphaHound', () => 0);
+  ({ world } = killEnemy(world, 'a1', 'alphaHound', () => 0));
+  expect(world.defeatedElites).toEqual(['a1']);
+});

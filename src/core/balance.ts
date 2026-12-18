@@ -25,6 +25,8 @@ const talismans: Record<TalismanId, TalismanMods> = {
   ironSkin: { defenseAdd: 0.1, staminaRegenMult: 0.85 },
   bloodPact: { healOnKillFraction: 0.05, flaskCountAdd: -1 },
   featherStep: { iframeBonusMs: 60, damageMult: 0.9 },
+  alphaFang: { damageMult: 1.1, maxHpMult: 0.95 },
+  widowVeil: { staminaRegenMult: 1.2, flaskHealMult: 0.9 },
 };
 
 /**

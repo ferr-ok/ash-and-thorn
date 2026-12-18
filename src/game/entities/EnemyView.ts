@@ -97,6 +97,18 @@ export class EnemyView {
         add(body, arm);
         return { body, arm, topY: -56 };
       }
+      case 'alphaHound': {
+        const body = part(s, 'e_hound_body', 0, 2);
+        const head = part(s, 'e_hound_head', 20, -20);
+        add(body, head);
+        return { body, head, topY: -34 };
+      }
+      case 'lanternWidow': {
+        const body = part(s, 'e_lanternKeeper_body', 0, 2);
+        const arm = armOf('e_lanternKeeper_lantern', 13, -32);
+        add(body, arm);
+        return { body, arm, topY: -56 };
+      }
       case 'thornMatron': {
         const arm2 = armOf('boss_arm', -24, -98);
         const body = part(s, 'boss_body', 0, 4);

@@ -1,7 +1,7 @@
 import type { HitShape } from './geometry';
 import type { ItemId } from './items';
 
-export type EnemyKind = 'shambler' | 'hound' | 'thornGuard' | 'lanternKeeper' | 'thornMatron';
+export type EnemyKind = 'shambler' | 'hound' | 'thornGuard' | 'lanternKeeper' | 'thornMatron' | 'alphaHound' | 'lanternWidow';
 
 export interface EnemyAttackDef {
   id: string;
@@ -14,7 +14,10 @@ export interface EnemyAttackDef {
   parryable: boolean;
   /** Distance travelled during the active phase. */
   lungeDistance?: number;
-  projectile?: { speed: number; radius: number };
+  /** count > 1 fires a fan spread over spreadDeg between neighbours. */
+  projectile?: { speed: number; radius: number; count?: number; spreadDeg?: number };
+  /** Calls helpers instead of hitting: up to maxAlive at once, each vanishing after lifeMs. */
+  summon?: { kind: EnemyKind; count: number; lifeMs: number; maxAlive: number };
   minRange: number;
   maxRange: number;
   /** 0 = only reachable as a follow-up. */
@@ -106,5 +109,27 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
       { id: 'doubleSweep2', windupMs: 500, activeMs: 180, recoveryMs: 800, damage: 34, poise: 30, shape: arc(120, 180), parryable: true, minRange: 0, maxRange: 0, weight: 0, phase: 2 },
     ],
     drops: [{ item: 'thornSickle', chance: 1 }],
+  },
+  // Старый Вожак / Old Packleader — huge grey hound in its den; howls up its pack.
+  alphaHound: {
+    kind: 'alphaHound', hp: 420, poise: 60, speed: 200, radius: 24, aggroRadius: 280, leashRadius: 700,
+    shards: 600, cooldownMs: 700, staggerMs: 900, elite: true,
+    attacks: [
+      { id: 'lunge', windupMs: 500, activeMs: 220, recoveryMs: 700, damage: 36, poise: 30, shape: arc(55, 90), parryable: true, lungeDistance: 160, minRange: 70, maxRange: 220, weight: 3 },
+      { id: 'swipe', windupMs: 600, activeMs: 150, recoveryMs: 650, damage: 32, poise: 35, shape: arc(80, 160), parryable: true, minRange: 0, maxRange: 85, weight: 2 },
+      { id: 'howl', windupMs: 900, activeMs: 100, recoveryMs: 900, damage: 0, poise: 0, shape: circle(1), parryable: false, minRange: 0, maxRange: 400, weight: 1, summon: { kind: 'hound', count: 2, lifeMs: 6000, maxAlive: 2 } },
+    ],
+    drops: [{ item: 'alphaFang', chance: 1 }],
+  },
+  // Фонарная Вдова / Lantern Widow — veiled, lantern on a pole; fans of embers and a ring of fire.
+  lanternWidow: {
+    kind: 'lanternWidow', hp: 380, poise: 40, speed: 85, radius: 20, aggroRadius: 320, leashRadius: 600,
+    shards: 600, cooldownMs: 900, staggerMs: 800, keepDistance: [150, 280], elite: true,
+    attacks: [
+      { id: 'emberFan', windupMs: 900, activeMs: 100, recoveryMs: 700, damage: 30, poise: 15, shape: circle(12), parryable: false, projectile: { speed: 230, radius: 12, count: 3, spreadDeg: 20 }, minRange: 120, maxRange: 340, weight: 3 },
+      { id: 'poleStrike', windupMs: 600, activeMs: 150, recoveryMs: 600, damage: 32, poise: 30, shape: arc(80, 120), parryable: true, minRange: 0, maxRange: 85, weight: 2 },
+      { id: 'snuff', windupMs: 700, activeMs: 1200, recoveryMs: 700, damage: 34, poise: 30, shape: circle(130), parryable: false, minRange: 0, maxRange: 130, weight: 2 },
+    ],
+    drops: [{ item: 'widowVeil', chance: 1 }],
   },
 };

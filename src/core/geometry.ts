@@ -35,3 +35,9 @@ export function hitTest(shape: HitShape, origin: Vec2, facingRad: number, target
     }
   }
 }
+
+/** Angles (radians) for a fan of `count` shots centred on `base`, `spreadDeg` apart. */
+export function fanAngles(base: number, count: number, spreadDeg: number): number[] {
+  const step = (spreadDeg * Math.PI) / 180;
+  return Array.from({ length: count }, (_, i) => base + (i - (count - 1) / 2) * step);
+}

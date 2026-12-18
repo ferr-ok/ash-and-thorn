@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { hitTest } from '../../src/core/geometry';
+import { fanAngles, hitTest } from '../../src/core/geometry';
 
 const o = { x: 0, y: 0 };
 
@@ -41,4 +41,14 @@ test('circle hit', () => {
   const s = { kind: 'circle', radius: 50 } as const;
   expect(hitTest(s, o, 0, { x: 0, y: -55 }, 10)).toBe(true);
   expect(hitTest(s, o, 0, { x: 0, y: -70 }, 10)).toBe(false);
+});
+
+test('fanAngles spreads evenly around the base angle', () => {
+  const r = fanAngles(0, 3, 20);
+  const deg = Math.PI / 180;
+  expect(r).toHaveLength(3);
+  expect(r[0]).toBeCloseTo(-20 * deg);
+  expect(r[1]).toBeCloseTo(0);
+  expect(r[2]).toBeCloseTo(20 * deg);
+  expect(fanAngles(1, 1, 20)).toEqual([1]);
 });
