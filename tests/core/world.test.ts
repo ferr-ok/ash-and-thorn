@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { FOREST, TILE, tileCenter } from '../../src/core/map';
 import {
-  addDrop, killEnemy, newWorld, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
+  addDrop, killEnemy, lightBonfire, newWorld, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
   type WorldState,
 } from '../../src/core/world';
 import { equip, addItem } from '../../src/core/inventory';
@@ -150,4 +150,14 @@ test('world transitions do not mutate input', () => {
   restAt(w, oak.id, FOREST);
   killEnemy(w, 'e', 'hound', () => 0);
   expect(JSON.stringify(w)).toBe(snapshot);
+});
+
+test('lighting a bonfire makes it the respawn point', () => {
+  const gate = FOREST.bonfires.find((b) => b.id === 'gate')!;
+  let w = lightBonfire(newWorld(FOREST), gate.id, FOREST);
+  expect(w.litBonfires).toContain('gate');
+  expect(w.lastBonfire).toBe('gate');
+  w = playerDied({ ...w, player: { ...w.player, shards: 10 } }, FOREST);
+  expect(w.player.pos).toEqual(tileCenter(gate.tile));
+  expect(lightBonfire(w, 'nope', FOREST)).toBe(w);
 });

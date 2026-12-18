@@ -15,7 +15,7 @@ import { damageMult, levelUp, maxStamina, type StatName } from '../../core/stats
 import { upgradeWeapon } from '../../core/upgrade';
 import type { Vec2 } from '../../core/types';
 import {
-  addDrop, killEnemy, newWorld, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
+  addDrop, killEnemy, lightBonfire, newWorld, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
   type WorldState,
 } from '../../core/world';
 import { RES } from '../art/palette';
@@ -656,7 +656,7 @@ export class GameScene extends Phaser.Scene {
       this.refreshPickups();
       if (target.item === 'thornSickle' && this.creditsAt !== null) this.creditsAt = this.time.now + 1500;
     } else if (!target.lit) {
-      this.setWorld({ ...this.world, litBonfires: [...this.world.litBonfires, target.id] });
+      this.setWorld(lightBonfire(this.world, target.id, this.map));
       this.setBonfireLit(target.id, true);
       this.events.emit('banner', t('bonfire.lit'));
       this.events.emit('haptic', 'success');

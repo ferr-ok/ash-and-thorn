@@ -141,6 +141,13 @@ export function recoverShards(w: WorldState): WorldState {
   return { ...w, player: { ...w.player, shards: w.player.shards + w.droppedShards.amount }, droppedShards: null };
 }
 
+/** Lighting a bonfire marks it lit and makes it the respawn point (no rest, no enemy reset). */
+export function lightBonfire(w: WorldState, bonfireId: string, map: MapData): WorldState {
+  if (!map.bonfires.some((b) => b.id === bonfireId)) return w;
+  const litBonfires = w.litBonfires.includes(bonfireId) ? w.litBonfires : [...w.litBonfires, bonfireId];
+  return { ...w, litBonfires, lastBonfire: bonfireId };
+}
+
 export function restAt(w: WorldState, bonfireId: string, map: MapData): WorldState {
   if (!map.bonfires.some((b) => b.id === bonfireId)) return w;
   return refilled({
