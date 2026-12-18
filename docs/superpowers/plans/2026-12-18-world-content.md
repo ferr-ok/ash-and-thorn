@@ -320,8 +320,8 @@ test('roll without stamina for it during windup leaves the swing running', () =>
     | `prompt.fragment` | Подобрать фрагмент карты | Take map fragment |
     | `toast.fragment` | Фрагмент карты: {region} | Map fragment: {region} |
     | `region.south` | Южная поляна | Southern Glade |
-    | `region.river` | Речная низина | River Hollow |
-    | `region.east` | Восточные скалы | Eastern Cliffs |
+    | `region.river` | Речная низина и Фонарная роща | River Hollow & Lantern Grove |
+    | `region.east` | Восточные скалы и Терновые ворота | Eastern Cliffs & Thorn Gate |
 
   - GameScene event `'mapUnlocked'`, emitted when `mapRegions` goes from empty to non-empty.
 
