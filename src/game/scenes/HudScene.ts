@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { t } from '../../core/i18n';
+import { edgeMarker, metersTo } from '../../core/marker';
 import type { ConsumableId } from '../../core/items';
 import { RES } from '../art/palette';
 import { TouchControls } from '../input/touch';
@@ -38,6 +39,9 @@ export class HudScene extends Phaser.Scene {
   private bossName!: Phaser.GameObjects.Text;
   private bossGfx!: Phaser.GameObjects.Graphics;
   private bossLag = 1;
+  /** Points to dropped shards when they are off screen. */
+  private markerGfx!: Phaser.GameObjects.Graphics;
+  private markerText!: Phaser.GameObjects.Text;
   touch!: TouchControls;
   private promptText!: Phaser.GameObjects.Text;
   private promptValue: string | null = null;
@@ -63,6 +67,8 @@ export class HudScene extends Phaser.Scene {
     this.quickIcon = this.add.image(0, 0, 'item_glint').setVisible(false);
     this.quickCount = this.add.text(0, 0, '', textStyle(14)).setOrigin(1, 1);
     this.bossGfx = this.add.graphics();
+    this.markerGfx = this.add.graphics();
+    this.markerText = this.add.text(0, 0, '', textStyle(14, '#bfe3ef')).setOrigin(0.5);
     this.bossName = this.add.text(0, 0, '', textStyle(16, '#e8dcc4', { letterSpacing: 2 })).setOrigin(0.5, 1);
     this.promptText = this.add.text(0, 0, '', textStyle(17, '#e8dcc4')).setOrigin(0.5, 1).setVisible(false);
     this.bannerText = this.add.text(0, 0, '', textStyle(34, '#e8b07a', { letterSpacing: 4 })).setOrigin(0.5).setAlpha(0);
@@ -209,6 +215,38 @@ export class HudScene extends Phaser.Scene {
     this.drawBars();
     this.drawQuickSlot();
     this.drawBossBar();
+    this.drawShardMarker();
+  }
+
+  /** An arrow at the screen edge toward dropped shards, with the distance in metres. */
+  private drawShardMarker(): void {
+    const g = this.markerGfx.clear();
+    const d = this.gs.world.droppedShards;
+    const cam = this.gs.cameras.main;
+    const s = this.L.scale;
+    const v = cam.worldView;
+    const m = d && !this.gs.dying ? edgeMarker({ x: v.x, y: v.y, w: v.width, h: v.height }, d.pos, (34 * s) / cam.zoom) : null;
+    if (!d || !m) {
+      this.markerText.setVisible(false);
+      return;
+    }
+    const x = (m.x - cam.worldView.x) * cam.zoom;
+    const y = (m.y - cam.worldView.y) * cam.zoom;
+    const r = 13 * s;
+    const tip = (k: number, a: number) => ({ x: x + Math.cos(m.angle + a) * r * k, y: y + Math.sin(m.angle + a) * r * k });
+    const p0 = tip(1, 0);
+    const p1 = tip(0.8, 2.5);
+    const p2 = tip(0.8, -2.5);
+    g.fillStyle(0x0d0b0a, 0.55).fillCircle(x, y, r * 1.25);
+    g.fillStyle(0xbfe3ef, 0.95).fillTriangle(p0.x, p0.y, p1.x, p1.y, p2.x, p2.y);
+    // the distance sits on the inner side of the arrow
+    const tx = x - Math.cos(m.angle) * r * 2.3;
+    const ty = y - Math.sin(m.angle) * r * 2.3;
+    this.markerText
+      .setVisible(true)
+      .setFontSize(Math.round(14 * s))
+      .setPosition(tx, ty)
+      .setText(t('hud.meters', { n: metersTo(this.gs.pos, d.pos) }));
   }
 
   private drawQuickSlot(): void {

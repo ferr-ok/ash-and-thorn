@@ -496,6 +496,26 @@ function effects(scene: Phaser.Scene): void {
     line(ctx, [[11, 4], [11, 30]], 0.9, C.thornLight);
   }, [0.5, 0.95]);
 
+  // a tall shaft of pale light over dropped shards, seen above the canopy
+  addTex(scene, 'fx_pillar', 56, 320, (ctx) => {
+    const g = ctx.createLinearGradient(0, 320, 0, 0);
+    g.addColorStop(0, 'rgba(214,240,248,1)');
+    g.addColorStop(0.3, 'rgba(191,227,239,0.75)');
+    g.addColorStop(1, 'rgba(191,227,239,0)');
+    const h = ctx.createLinearGradient(0, 0, 56, 0);
+    h.addColorStop(0, 'rgba(0,0,0,0)');
+    h.addColorStop(0.35, 'rgba(0,0,0,0.85)');
+    h.addColorStop(0.5, 'rgba(0,0,0,1)');
+    h.addColorStop(0.65, 'rgba(0,0,0,0.85)');
+    h.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 56, 320);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.fillStyle = h;
+    ctx.fillRect(0, 0, 56, 320);
+    ctx.globalCompositeOperation = 'source-over';
+  }, [0.5, 1]);
+
   addTex(scene, 'shard_pile', 26, 18, (ctx, r) => {
     ctx.save();
     ctx.shadowColor = C.shard;

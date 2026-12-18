@@ -35,6 +35,8 @@ import type { Stores } from './BootScene';
 
 export const PLAYER_RADIUS = 12;
 const ACTIVE_RADIUS = 1100;
+/** How often the shard drop point follows the player; short so a death mid-roll drops near the body. */
+const SAFE_POS_INTERVAL_MS = 200;
 /** An awake elite this close shows its name and health in the HUD bar. */
 const NAMED_FOE_RANGE = 600;
 const SHARD_PICKUP_RADIUS = 30;
@@ -90,6 +92,7 @@ export class GameScene extends Phaser.Scene {
   private attackHits = new Set<string>();
   private lastAction: PlayerAction = 'idle';
   private shardPile?: Phaser.GameObjects.Image;
+  private shardPillar?: Phaser.GameObjects.Image;
   private safePosTimer = 0;
   private pickups = new Map<string, Phaser.GameObjects.GameObject[]>();
   /** Chest sprites by id (they stay, opened or not). */
@@ -307,10 +310,16 @@ export class GameScene extends Phaser.Scene {
   private refreshShardPile(): void {
     this.shardPile?.destroy();
     this.shardPile = undefined;
+    this.shardPillar?.destroy();
+    this.shardPillar = undefined;
     const d = this.world.droppedShards;
     if (!d) return;
     this.shardPile = this.add.image(d.pos.x, d.pos.y, 'shard_pile').setScale(1 / RES).setOrigin(0.5, 0.9).setDepth(d.pos.y);
     this.tweens.add({ targets: this.shardPile, alpha: 0.55, duration: 700, yoyo: true, repeat: -1 });
+    // the pillar stands above everything, trees included, so the spot is seen from afar
+    this.shardPillar = this.add.image(d.pos.x, d.pos.y + 4, 'fx_pillar').setScale(1 / RES).setDepth(1e6).setAlpha(0.95);
+    this.shardPillar.setBlendMode(Phaser.BlendModes.ADD);
+    this.tweens.add({ targets: this.shardPillar, alpha: 0.6, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
   }
 
   // ── world snapshot ──────────────────────────────────────────
@@ -1158,10 +1167,11 @@ export class GameScene extends Phaser.Scene {
 
   private trackSafePos(dt: number): void {
     this.safePosTimer += dt;
-    if (this.safePosTimer < 500) return;
+    if (this.safePosTimer < SAFE_POS_INTERVAL_MS) return;
     this.safePosTimer = 0;
+    // any action counts (attacks and rolls too), so the drop point never lags far behind
     const a = this.fsm.action;
-    if (a !== 'idle' && a !== 'move' && a !== 'sprint') return;
+    if (a === 'dead' || a === 'stagger') return;
     this.world = updateSafePos(this.world, this.pos, this.map, this.gateClosed);
   }
 
