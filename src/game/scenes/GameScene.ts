@@ -10,7 +10,7 @@ import { InputCollector } from '../../core/input';
 import { t } from '../../core/i18n';
 import { combinedMods, equip, useConsumable, type EquipSlot, type InventoryState } from '../../core/inventory';
 import type { ConsumableId, ItemId } from '../../core/items';
-import { FOREST, TILE, circleInsideArena, inRect, tileAt, tileCenter, tileOf, type MapData } from '../../core/map';
+import { FOREST, TILE, circleInsideArena, inRect, tileAt, tileCenter, tileOf, type MapData, type RegionId } from '../../core/map';
 import { PlayerFsm, type HitOutcome, type PlayerAction, type PlayerEvent } from '../../core/playerFsm';
 import { AutosaveScheduler, restoreRuntime } from '../../core/save/autosave';
 import { Stamina } from '../../core/stamina';
@@ -18,7 +18,7 @@ import { damageMult, levelUp, maxStamina, type StatName } from '../../core/stats
 import { upgradeWeapon } from '../../core/upgrade';
 import type { Vec2 } from '../../core/types';
 import {
-  addDrop, killEnemy, lightBonfire, newWorld, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
+  addDrop, killEnemy, lightBonfire, newWorld, openChest, pickFragment, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
   type WorldState,
 } from '../../core/world';
 import { RES } from '../art/palette';
@@ -44,7 +44,9 @@ const SOFT_LOCK_HALF = Math.PI / 3;
 
 export type Interactable =
   | { kind: 'pickup'; id: string; item: ItemId; pos: Vec2 }
-  | { kind: 'bonfire'; id: string; lit: boolean; pos: Vec2 };
+  | { kind: 'bonfire'; id: string; lit: boolean; pos: Vec2 }
+  | { kind: 'chest'; id: string; pos: Vec2 }
+  | { kind: 'fragment'; id: RegionId; pos: Vec2 };
 
 const BONFIRE_REACH = 56;
 const SLOWMO_MS = 600;
@@ -90,6 +92,8 @@ export class GameScene extends Phaser.Scene {
   private shardPile?: Phaser.GameObjects.Image;
   private safePosTimer = 0;
   private pickups = new Map<string, Phaser.GameObjects.GameObject[]>();
+  /** Chest sprites by id (they stay, opened or not). */
+  private chests = new Map<string, Phaser.GameObjects.Image>();
   interactTarget: Interactable | null = null;
   private herbHeal: { perMs: number; leftMs: number } | null = null;
   private herbFx?: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -622,6 +626,19 @@ export class GameScene extends Phaser.Scene {
       this.pickups.set(it.id, [corpse, this.glint(c.x - 4, c.y - 6)]);
     }
     for (const d of this.world.extraDrops) this.pickups.set(d.id, [this.glint(d.pos.x, d.pos.y)]);
+    for (const f of this.map.fragments) {
+      if (this.world.mapRegions.includes(f.regionId)) continue;
+      const c = tileCenter(f.tile);
+      const img = this.add.image(c.x, c.y, 'map_fragment').setScale(1 / RES).setDepth(c.y - 2);
+      this.pickups.set(`fragment_${f.regionId}`, [img, this.glint(c.x, c.y - 6)]);
+    }
+    for (const ch of this.map.chests) {
+      const c = tileCenter(ch.tile);
+      const key = this.world.openedChests.includes(ch.id) ? 'chest_open' : 'chest_closed';
+      const img = this.chests.get(ch.id) ?? this.add.image(c.x, c.y, key).setScale(1 / RES).setDepth(c.y);
+      img.setTexture(key);
+      this.chests.set(ch.id, img);
+    }
   }
 
   private glint(x: number, y: number): Phaser.GameObjects.Image {
@@ -650,6 +667,12 @@ export class GameScene extends Phaser.Scene {
     for (const b of this.map.bonfires) {
       consider({ kind: 'bonfire', id: b.id, lit: this.world.litBonfires.includes(b.id), pos: tileCenter(b.tile) }, BONFIRE_REACH);
     }
+    for (const ch of this.map.chests) {
+      if (!this.world.openedChests.includes(ch.id)) consider({ kind: 'chest', id: ch.id, pos: tileCenter(ch.tile) }, BALANCE.interactRadius);
+    }
+    for (const f of this.map.fragments) {
+      if (!this.world.mapRegions.includes(f.regionId)) consider({ kind: 'fragment', id: f.regionId, pos: tileCenter(f.tile) }, BALANCE.interactRadius);
+    }
     return best;
   }
 
@@ -664,6 +687,8 @@ export class GameScene extends Phaser.Scene {
 
   private promptText(i: Interactable): string {
     if (i.kind === 'pickup') return t('prompt.pickup');
+    if (i.kind === 'chest') return t('prompt.open');
+    if (i.kind === 'fragment') return t('prompt.fragment');
     return i.lit ? t('prompt.rest') : t('prompt.light');
   }
 
@@ -680,6 +705,21 @@ export class GameScene extends Phaser.Scene {
       this.events.emit('toast', t('pickup.got', { item: name }));
       this.refreshPickups();
       if (target.item === 'thornSickle' && this.creditsAt !== null) this.creditsAt = this.time.now + 1500;
+    } else if (target.kind === 'chest') {
+      const ch = this.map.chests.find((c) => c.id === target.id)!;
+      this.setWorld(openChest(this.world, ch.id, ch.loot));
+      const names = ch.loot.map((l) => t(`item.${l.item}.name`) + (l.count > 1 ? ` ${t('inv.count', { n: l.count })}` : ''));
+      this.events.emit('toast', t('pickup.got', { item: names.join(', ') }));
+      this.events.emit('haptic', 'success');
+      this.refreshPickups();
+    } else if (target.kind === 'fragment') {
+      const first = this.world.mapRegions.length === 0;
+      this.setWorld(pickFragment(this.world, target.id));
+      const region = this.map.regions.find((r) => r.id === target.id)!;
+      this.events.emit('toast', t('toast.fragment', { region: t(region.nameKey) }));
+      this.events.emit('haptic', 'success');
+      this.refreshPickups();
+      if (first) this.events.emit('mapUnlocked');
     } else if (!target.lit) {
       this.setWorld(lightBonfire(this.world, target.id, this.map));
       this.setBonfireLit(target.id, true);

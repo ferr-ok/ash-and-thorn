@@ -232,9 +232,89 @@ function overlays(scene: Phaser.Scene): void {
   });
 }
 
+/** The abandoned farm: log huts with sagging roofs, palisade stakes, the chest; plus the map fragment. */
+function farm(scene: Phaser.Scene): void {
+  addTex(scene, 'hut', 196, 196, (ctx, r) => {
+    // log walls
+    const wall: [number, number][] = [[14, 190], [14, 92], [182, 92], [182, 190]];
+    cutPath(ctx, wall, r, 1);
+    ink(ctx, C.bark, 2);
+    ctx.save();
+    cutPath(ctx, wall, r, 0);
+    ctx.clip();
+    for (let y = 98; y < 190; y += 12) line(ctx, [[10, y + jit(r, 1.5)], [186, y + jit(r, 2)]], 1.4, C.barkDark);
+    hatch(ctx, 14, 92, 168, 98, 30, r, C.ink, 6, 0.35);
+    ctx.restore();
+    // a dark doorway, the door long gone
+    cutPath(ctx, [[84, 190], [84, 134], [112, 134], [112, 190]], r, 0.8);
+    ink(ctx, C.void, 1.6);
+    // a shuttered window
+    cutPath(ctx, [[34, 122], [62, 122], [62, 146], [34, 146]], r, 0.6);
+    ink(ctx, C.ink, 1.4);
+    line(ctx, [[36, 128], [60, 140]], 2, C.bark);
+    // sagging thatch roof with a hole
+    const roof: [number, number][] = [[2, 102], [40, 40], [98, 8], [150, 34], [194, 100], [150, 108], [98, 96], [44, 110]];
+    cutPath(ctx, roof, r, 2);
+    ink(ctx, '#4a3f2a', 2);
+    ctx.save();
+    cutPath(ctx, roof, r, 0);
+    ctx.clip();
+    for (let i = 0; i < 70; i++) {
+      const x = r() * 196;
+      const y = 10 + r() * 100;
+      line(ctx, [[x, y], [x + jit(r, 4), y + 8 + r() * 6]], 1, i % 3 ? '#6b5a3a' : C.barkDark);
+    }
+    blob(ctx, 126, 58, 14, 10, r, 0.2);
+    ctx.fillStyle = C.void;
+    ctx.fill();
+    ctx.restore();
+    specks(ctx, 196, 196, 20, r, C.mossLight, 0.5, 1.6);
+  }, [0.5, 0.97]);
+
+  addTex(scene, 'palisade', 64, 76, (ctx, r) => {
+    for (let i = 0; i < 4; i++) {
+      const x = 4 + i * 15 + jit(r, 1.5);
+      const top = 8 + r() * 10;
+      cutPath(ctx, [[x, 74], [x, top + 8], [x + 5, top], [x + 10, top + 8], [x + 10, 74]], r, 0.8);
+      ink(ctx, i % 2 ? C.bark : '#4a3828', 1.6);
+    }
+    for (const y of [32, 58]) line(ctx, [[1, y + jit(r, 2)], [63, y + jit(r, 2)]], 2.4, C.barkDark);
+    specks(ctx, 64, 76, 6, r, C.mossLight, 0.4, 1.4);
+  }, [0.5, 0.92]);
+
+  const chest = (open: boolean) => (ctx: Ctx, r: Rand) => {
+    cutPath(ctx, [[4, 40], [4, 18], [52, 18], [52, 40]], r, 0.6);
+    ink(ctx, C.leatherDark, 1.8);
+    for (const x of [12, 44]) line(ctx, [[x, 18], [x, 40]], 2.4, C.iron);
+    if (open) {
+      cutPath(ctx, [[4, 18], [8, 2], [56, 0], [52, 18]], r, 0.6);
+      ink(ctx, C.leather, 1.6);
+      cutPath(ctx, [[7, 19], [49, 19], [47, 24], [9, 24]], r, 0.3);
+      ink(ctx, C.void, 1);
+    } else {
+      cutPath(ctx, [[2, 20], [6, 8], [50, 8], [54, 20]], r, 0.6);
+      ink(ctx, C.leather, 1.8);
+      cutPath(ctx, [[24, 16], [32, 16], [32, 26], [24, 26]], r, 0.3);
+      ink(ctx, C.ironLight, 1.2);
+    }
+  };
+  addTex(scene, 'chest_closed', 56, 42, chest(false), [0.5, 0.85]);
+  addTex(scene, 'chest_open', 58, 42, chest(true), [0.5, 0.85]);
+
+  addTex(scene, 'map_fragment', 30, 26, (ctx, r) => {
+    cutPath(ctx, [[2, 6], [12, 2], [28, 4], [26, 22], [14, 24], [3, 20]], r, 1.2);
+    ink(ctx, C.paperShade, 1.4);
+    line(ctx, [[6, 10], [12, 14], [18, 11], [24, 15]], 1, C.bark);
+    line(ctx, [[8, 18], [14, 17]], 1, C.blood);
+    line(ctx, [[19, 6], [22, 9]], 1.2, C.blood);
+    line(ctx, [[22, 6], [19, 9]], 1.2, C.blood);
+  }, [0.5, 0.7]);
+}
+
 export function generateEnvironmentTextures(scene: Phaser.Scene): void {
   ground(scene);
   trees(scene);
   props(scene);
+  farm(scene);
   overlays(scene);
 }

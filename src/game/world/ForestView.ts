@@ -25,6 +25,31 @@ export class ForestView {
     this.buildTrees();
     this.buildDecor();
     this.buildGates();
+    this.buildFarm();
+  }
+
+  /** Huts stand over each 'H' block; every 'P' tile gets a row of stakes. */
+  private buildFarm(): void {
+    const seen = new Set<string>();
+    for (let y = 0; y < this.map.height; y++)
+      for (let x = 0; x < this.map.width; x++) {
+        const c = this.map.tiles[y][x];
+        if (c === 'P') {
+          const t = tileCenter({ x, y });
+          this.scene.add.image(t.x, t.y + 22, 'palisade').setScale(1 / RES).setDepth(t.y + 22);
+        }
+        if (c !== 'H' || seen.has(`${x},${y}`)) continue;
+        // the hut's block: extend right and down while still 'H'
+        let w = 0;
+        while (tileAt(this.map, { x: x + w, y }) === 'H') w++;
+        let h = 0;
+        while (tileAt(this.map, { x, y: y + h }) === 'H') h++;
+        for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) seen.add(`${x + dx},${y + dy}`);
+        const cx = (x + w / 2) * TILE;
+        const bottom = (y + h) * TILE;
+        const img = this.scene.add.image(cx, bottom, 'hut').setOrigin(0.5, 0.97).setDepth(bottom);
+        img.setScale(((w * TILE) / 196) / RES * 1.02, ((h * TILE + 20) / 196) / RES);
+      }
   }
 
   private buildTileset(): void {
@@ -98,7 +123,7 @@ export class ForestView {
   private buildDecor(): void {
     const rnd = mulberry32(23);
     const reserved = new Set(
-      [...this.map.items, ...this.map.enemies, ...this.map.bonfires].map((p) => `${p.tile.x},${p.tile.y}`),
+      [...this.map.items, ...this.map.enemies, ...this.map.bonfires, ...this.map.chests, ...this.map.fragments].map((p) => `${p.tile.x},${p.tile.y}`),
     );
     reserved.add(`${this.map.playerStart.x},${this.map.playerStart.y}`);
     for (let y = 0; y < this.map.height; y++)

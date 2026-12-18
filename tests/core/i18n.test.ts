@@ -51,3 +51,10 @@ test('missing key returns the key and warns once', () => {
   expect(warn).toHaveBeenCalledTimes(1);
   warn.mockRestore();
 });
+
+test('farm, chest, fragment and region strings exist in both languages', () => {
+  for (const k of ['prompt.open', 'prompt.fragment', 'toast.fragment', 'region.south', 'region.river', 'region.east']) {
+    expect(STRINGS.ru[k], k).toBeDefined();
+    expect(STRINGS.en[k], k).toBeDefined();
+  }
+});
