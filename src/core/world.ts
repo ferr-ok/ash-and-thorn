@@ -34,6 +34,11 @@ export interface WorldState {
   extraDrops: ExtraDrop[];
   bossDefeated: boolean;
   playTimeMs: number;
+  /** Map regions revealed by picked-up fragments. */
+  mapRegions: string[];
+  openedChests: string[];
+  /** Named elites stay dead for good, like the boss. */
+  defeatedElites: string[];
 }
 
 export function playerMaxHp(w: WorldState): number {
@@ -68,6 +73,9 @@ export function newWorld(map: MapData): WorldState {
     extraDrops: [],
     bossDefeated: false,
     playTimeMs: 0,
+    mapRegions: [],
+    openedChests: [],
+    defeatedElites: [],
   };
   return { ...w, player: { ...w.player, hp: playerMaxHp(w), flasks: playerMaxFlasks(w) } };
 }
@@ -115,6 +123,7 @@ export function killEnemy(w: WorldState, enemyId: string, kind: EnemyKind, rng: 
       killedEnemies: w.killedEnemies.includes(enemyId) ? w.killedEnemies : [...w.killedEnemies, enemyId],
       enemyHp,
       bossDefeated: w.bossDefeated || def.boss !== undefined,
+      defeatedElites: def.elite && !w.defeatedElites.includes(enemyId) ? [...w.defeatedElites, enemyId] : w.defeatedElites,
     },
     drops,
   };
@@ -146,6 +155,18 @@ export function lightBonfire(w: WorldState, bonfireId: string, map: MapData): Wo
   if (!map.bonfires.some((b) => b.id === bonfireId)) return w;
   const litBonfires = w.litBonfires.includes(bonfireId) ? w.litBonfires : [...w.litBonfires, bonfireId];
   return { ...w, litBonfires, lastBonfire: bonfireId };
+}
+
+export function pickFragment(w: WorldState, regionId: string): WorldState {
+  if (w.mapRegions.includes(regionId)) return w;
+  return { ...w, mapRegions: [...w.mapRegions, regionId] };
+}
+
+export function openChest(w: WorldState, chestId: string, loot: { item: ItemId; count: number }[]): WorldState {
+  if (w.openedChests.includes(chestId)) return w;
+  let inv = w.player.inv;
+  for (const l of loot) inv = addItem(inv, l.item, l.count);
+  return { ...w, player: { ...w.player, inv }, openedChests: [...w.openedChests, chestId] };
 }
 
 export function restAt(w: WorldState, bonfireId: string, map: MapData): WorldState {

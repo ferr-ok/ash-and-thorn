@@ -97,5 +97,8 @@ export function migrate(raw: unknown): { world: WorldState; migrated: boolean } 
   fill('bossDefeated', false);
   fill('playTimeMs', 0);
   fill('lang', null);
+  fill('mapRegions', []);
+  fill('openedChests', []);
+  fill('defeatedElites', []);
   return { world: w as WorldState, migrated };
 }

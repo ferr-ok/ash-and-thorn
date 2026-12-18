@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { FOREST, TILE, tileCenter } from '../../src/core/map';
 import {
-  addDrop, killEnemy, lightBonfire, newWorld, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
+  addDrop, killEnemy, lightBonfire, newWorld, openChest, pickFragment, pickUp, playerDied, playerMaxFlasks, playerMaxHp, recoverShards, restAt, updateSafePos,
   type WorldState,
 } from '../../src/core/world';
 import { equip, addItem } from '../../src/core/inventory';
@@ -160,4 +160,40 @@ test('lighting a bonfire makes it the respawn point', () => {
   w = playerDied({ ...w, player: { ...w.player, shards: 10 } }, FOREST);
   expect(w.player.pos).toEqual(tileCenter(gate.tile));
   expect(lightBonfire(w, 'nope', FOREST)).toBe(w);
+});
+
+test('new world has empty mapRegions, openedChests, defeatedElites', () => {
+  const w = newWorld(FOREST);
+  expect(w.mapRegions).toEqual([]);
+  expect(w.openedChests).toEqual([]);
+  expect(w.defeatedElites).toEqual([]);
+});
+
+test('pickFragment is idempotent', () => {
+  const w = pickFragment(pickFragment(newWorld(FOREST), 'south'), 'south');
+  expect(w.mapRegions).toEqual(['south']);
+});
+
+test('openChest adds loot once', () => {
+  const loot = [{ item: 'fireFlask' as const, count: 3 }, { item: 'ember' as const, count: 2 }];
+  const w0 = newWorld(FOREST);
+  const flasks0 = w0.player.inv.consumables.fireFlask ?? 0;
+  const embers0 = w0.player.inv.materials.ember ?? 0;
+  const w1 = openChest(w0, 'farmChest', loot);
+  expect(w1.player.inv.consumables.fireFlask).toBe(flasks0 + 3);
+  expect(w1.player.inv.materials.ember).toBe(embers0 + 2);
+  expect(w1.openedChests).toEqual(['farmChest']);
+  expect(openChest(w1, 'farmChest', loot)).toBe(w1);
+});
+
+test('defeatedElites survive restAt and playerDied', () => {
+  let w: WorldState = { ...newWorld(FOREST), defeatedElites: ['a1'] };
+  w = restAt(w, oak.id, FOREST);
+  w = playerDied(w, FOREST);
+  expect(w.defeatedElites).toEqual(['a1']);
+});
+
+test('killing a non-elite does not touch defeatedElites', () => {
+  const { world } = killEnemy(newWorld(FOREST), 's1', 'shambler', () => 0.99);
+  expect(world.defeatedElites).toEqual([]);
 });

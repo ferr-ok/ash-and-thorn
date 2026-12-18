@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { deserialize, serialize, CHUNK_SIZE } from '../../src/core/save/serialize';
+import { deserialize, migrate, serialize, CHUNK_SIZE } from '../../src/core/save/serialize';
 import { LocalStore, MemoryStore, TelegramCloudStore, loadBest, loadStores, type CloudStorageLike, type KeyValueStore } from '../../src/core/save/stores';
 import { AutosaveScheduler, restoreRuntime } from '../../src/core/save/autosave';
 import { newWorld, playerMaxFlasks, playerMaxHp, type WorldState } from '../../src/core/world';
@@ -263,4 +263,16 @@ test('flush writes local right away even while a cloud write hangs', async () =>
   sch.markDirty();
   await Promise.race([sch.flush(), new Promise((r) => setTimeout(r, 50))]);
   expect((await loadBest([local]))?.world.playTimeMs).toBe(4242);
+});
+
+test('migrate fills the v1.1 fields on an old save', () => {
+  const old = JSON.parse(JSON.stringify(newWorld(FOREST))) as Record<string, unknown>;
+  delete old.mapRegions;
+  delete old.openedChests;
+  delete old.defeatedElites;
+  const r = migrate(old)!;
+  expect(r.migrated).toBe(true);
+  expect(r.world.mapRegions).toEqual([]);
+  expect(r.world.openedChests).toEqual([]);
+  expect(r.world.defeatedElites).toEqual([]);
 });

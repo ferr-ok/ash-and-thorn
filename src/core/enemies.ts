@@ -41,6 +41,8 @@ export interface EnemyDef {
   attacks: EnemyAttackDef[];
   drops: { item: ItemId; chance: number }[];
   boss?: { phase2At: number; phase2SpeedMult: number; roarMs: number };
+  /** Named unique foe: health bar with its name, never respawns once killed. */
+  elite?: true;
 }
 
 const arc = (range: number, arcDeg: number): HitShape => ({ kind: 'arc', range, arcDeg });
