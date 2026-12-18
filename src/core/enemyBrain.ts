@@ -18,6 +18,8 @@ const ZERO: Vec2 = { x: 0, y: 0 };
 const POISE_RESET_MS = 3000;
 const PARRY_STAGGER_MS = 1500;
 const HOME_EPS = 10;
+/** Patrols stroll their route at half speed. */
+export const PATROL_SPEED_MULT = 0.5;
 
 export class EnemyBrain {
   state: BrainState = 'idle';
@@ -34,14 +36,33 @@ export class EnemyBrain {
   private staggerMs = 0;
   private cooldownUntil = 0;
   private lastHitAt = -Infinity;
+  /** Index of the waypoint a patrol is heading to. */
+  private wp = 0;
 
   constructor(
     readonly def: EnemyDef,
     readonly home: Vec2,
     private readonly rng: Rng,
+    /** Patrol waypoints in world coords; route[0] is home. */
+    readonly route?: Vec2[],
   ) {
     this.hp = def.hp;
     this.poise = def.poise;
+    if (route && route.length > 1) this.wp = 1;
+  }
+
+  /** Where the enemy belongs right now: the waypoint a patrol is heading to, else home. Leash and return use it. */
+  anchor(): Vec2 {
+    return this.isPatrol() ? this.route![this.wp] : this.home;
+  }
+
+  /** A groupmate spotted the hero: join the fight. */
+  alert(): void {
+    if (this.state === 'idle' || this.state === 'return') this.setState('chase');
+  }
+
+  private isPatrol(): boolean {
+    return !!this.route && this.route.length > 1;
   }
 
   get isDead(): boolean {
@@ -59,23 +80,34 @@ export class EnemyBrain {
         return cmd;
 
       case 'idle':
-        if (player && dist(self, player) <= this.def.aggroRadius) this.setState('chase');
+        if (player && dist(self, player) <= this.def.aggroRadius) {
+          this.setState('chase');
+          return cmd;
+        }
+        if (this.isPatrol()) {
+          if (dist(self, this.anchor()) <= HOME_EPS) this.wp = (this.wp + 1) % this.route!.length;
+          const to = this.anchor();
+          cmd.move = unit(self, to);
+          cmd.speedMult *= PATROL_SPEED_MULT;
+          cmd.facing = this.facing = angle(self, to);
+        }
         return cmd;
 
       case 'return': {
-        if (dist(self, this.home) <= HOME_EPS) {
+        const to = this.anchor();
+        if (dist(self, to) <= HOME_EPS) {
           this.hp = this.def.hp;
           this.poise = this.def.poise;
           this.setState('idle');
           return cmd;
         }
-        cmd.move = unit(self, this.home);
-        cmd.facing = this.facing = angle(self, this.home);
+        cmd.move = unit(self, to);
+        cmd.facing = this.facing = angle(self, to);
         return cmd;
       }
 
       case 'chase': {
-        if (!player || dist(self, this.home) > this.def.leashRadius) {
+        if (!player || dist(self, this.anchor()) > this.def.leashRadius) {
           this.setState('return');
           return cmd;
         }

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { EnemyBrain, type EnemyCommand } from '../../src/core/enemyBrain';
+import { EnemyBrain, PATROL_SPEED_MULT, type EnemyCommand } from '../../src/core/enemyBrain';
 import { ENEMIES, type EnemyKind } from '../../src/core/enemies';
 import type { Vec2 } from '../../src/core/types';
 
@@ -192,4 +192,63 @@ test('all enemy defs: windup ≥ 400ms (readable telegraph)', () => {
 test('follow-up ids exist', () => {
   for (const d of Object.values(ENEMIES))
     for (const a of d.attacks) if (a.followUp) expect(d.attacks.some((x) => x.id === a.followUp)).toBe(true);
+});
+
+/** Walks a brain by its own commands (speed * speedMult) so position follows the route. */
+function walk(b: EnemyBrain, self: Vec2, player: Vec2 | null, ms: number): Vec2 {
+  const p = { ...self };
+  for (let t = 0; t < ms; t += 10) {
+    const c = b.update(10, p, player);
+    p.x += c.move.x * b.def.speed * c.speedMult * 0.01;
+    p.y += c.move.y * b.def.speed * c.speedMult * 0.01;
+  }
+  return p;
+}
+
+test('idle patrol walks toward the next waypoint at half speed and loops', () => {
+  const route = [{ x: 0, y: 0 }, { x: 300, y: 0 }];
+  const b = new EnemyBrain(ENEMIES.shambler, route[0], () => 0, route);
+  const c = b.update(10, route[0], null);
+  expect(PATROL_SPEED_MULT).toBe(0.5);
+  expect(c.speedMult).toBe(0.5);
+  expect(c.move.x).toBeGreaterThan(0);
+  expect(b.anchor()).toEqual(route[1]);
+  let p = walk(b, route[0], null, 12000);
+  expect(b.state).toBe('idle');
+  // after reaching wp1 it heads back toward wp0
+  p = walk(b, { x: 300, y: 0 }, null, 100);
+  expect(b.anchor()).toEqual(route[0]);
+  expect(p.x).toBeLessThan(300);
+});
+
+test('patrol that loses the hero resumes from its current waypoint', () => {
+  const route = [{ x: 0, y: 0 }, { x: 300, y: 0 }];
+  const b = new EnemyBrain(ENEMIES.shambler, route[0], () => 0, route);
+  b.update(10, { x: 100, y: 0 }, { x: 150, y: 150 });
+  expect(b.state).toBe('chase');
+  b.update(10, { x: 100, y: 0 }, null);
+  expect(b.state).toBe('return');
+  const c = b.update(10, { x: 100, y: 0 }, null);
+  expect(c.move.x).toBeGreaterThan(0); // back toward wp1 (300,0), not home (0,0)
+  walk(b, { x: 100, y: 0 }, null, 8000);
+  expect(b.state).toBe('idle');
+});
+
+test('leash for a patrol is measured from its current waypoint', () => {
+  const route = [{ x: 0, y: 0 }, { x: 2000, y: 0 }];
+  const b = new EnemyBrain(ENEMIES.shambler, route[0], () => 0, route);
+  // far from home but close to the waypoint it is heading to: keeps chasing
+  b.update(10, { x: 1900, y: 0 }, { x: 1950, y: 100 });
+  b.update(10, { x: 1900, y: 0 }, { x: 1950, y: 100 });
+  expect(b.state).not.toBe('return');
+});
+
+test('alert() wakes an idle enemy and ignores a dead one', () => {
+  const h = mk('hound');
+  h.b.alert();
+  expect(h.b.state).toBe('chase');
+  const d = mk('hound');
+  d.b.takeDamage(999, 0);
+  d.b.alert();
+  expect(d.b.state).toBe('dead');
 });
