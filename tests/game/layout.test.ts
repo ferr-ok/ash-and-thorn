@@ -46,8 +46,18 @@ test('safe area pushes buttons in', () => {
   expect(atkB.y).toBeCloseTo(atkA.y - 34);
 });
 
-test('landscape desktop without touch has only menu buttons', () => {
-  expect(computeLayout(1280, 720, false).buttons.map((b) => b.id).sort()).toEqual(['bag', 'menu']);
+test('landscape desktop without touch has only the corner buttons', () => {
+  expect(computeLayout(1280, 720, false).buttons.map((b) => b.id).sort()).toEqual(['bag', 'map', 'menu']);
+});
+
+test('the map button sits left of the bag, same size and row', () => {
+  const L = computeLayout(390, 844, true);
+  const bag = L.buttons.find((b) => b.id === 'bag')!;
+  const map = L.buttons.find((b) => b.id === 'map')!;
+  expect(map.y).toBe(bag.y);
+  expect(map.r).toBe(bag.r);
+  const menu = L.buttons.find((b) => b.id === 'menu')!;
+  expect(map.x).toBeCloseTo(bag.x - (menu.x - bag.x));
 });
 
 test('zoom shows about 7.5 tiles on short side', () => {

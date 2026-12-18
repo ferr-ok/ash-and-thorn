@@ -7,10 +7,11 @@ import { CreditsScene } from './game/scenes/CreditsScene';
 import { HudScene } from './game/scenes/HudScene';
 import { InventoryScene } from './game/scenes/InventoryScene';
 import { MenuScene } from './game/scenes/MenuScene';
+import { MapScene } from './game/scenes/MapScene';
 import { TitleScene } from './game/scenes/TitleScene';
 
 const params = new URLSearchParams(location.search);
-const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene, TitleScene, GameScene, HudScene, BonfireScene, InventoryScene, CreditsScene, MenuScene];
+const scenes: Phaser.Types.Scenes.SceneType[] = [BootScene, TitleScene, GameScene, HudScene, BonfireScene, InventoryScene, MapScene, CreditsScene, MenuScene];
 if (import.meta.env.DEV && params.get('preview') === 'art') scenes.push(ArtPreviewScene);
 
 const game = new Phaser.Game({

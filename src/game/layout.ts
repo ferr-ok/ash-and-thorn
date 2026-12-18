@@ -1,5 +1,5 @@
 /** Pure screen layout: no Phaser imports so it can be unit-tested. */
-export type ButtonId = 'attack' | 'roll' | 'block' | 'flask' | 'item' | 'interact' | 'menu' | 'bag';
+export type ButtonId = 'attack' | 'roll' | 'block' | 'flask' | 'item' | 'interact' | 'menu' | 'bag' | 'map';
 
 export interface ButtonSpec {
   id: ButtonId;
@@ -36,7 +36,9 @@ export function computeLayout(width: number, height: number, touch: boolean, saf
   const zoom = Math.min(width, height) / (TILES_ON_SHORT_SIDE * 64);
   const menu: ButtonSpec = { id: 'menu', x: width - safe.right - 28 * s, y: safe.top + 28 * s, r: 20 * s };
   const bag: ButtonSpec = { id: 'bag', x: menu.x - 50 * s, y: menu.y, r: 20 * s };
-  const buttons: ButtonSpec[] = [menu, bag];
+  // shown only once a map fragment is found (TouchControls decides visibility)
+  const map: ButtonSpec = { id: 'map', x: bag.x - 50 * s, y: menu.y, r: 20 * s };
+  const buttons: ButtonSpec[] = [menu, bag, map];
   if (touch) {
     const ax = width - safe.right - 62 * s;
     const ay = height - safe.bottom - 74 * s;

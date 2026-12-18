@@ -119,7 +119,7 @@ export class GameScene extends Phaser.Scene {
 
   create(): void {
     // scene events outlive a restart (title → continue): drop handlers from the previous run
-    for (const ev of ['openInventory', 'openMenu', 'worldChanged', 'haptic']) this.events.removeAllListeners(ev);
+    for (const ev of ['openInventory', 'openMenu', 'openMap', 'worldChanged', 'haptic']) this.events.removeAllListeners(ev);
     this.world = (this.registry.get('world') as WorldState | undefined) ?? newWorld(this.map);
     this.usingTouch = this.sys.game.device.input.touch;
     this.dying = false;
@@ -155,6 +155,7 @@ export class GameScene extends Phaser.Scene {
     this.keyboard = new KeyboardInput(this, this.collector, {
       onInventory: () => this.events.emit('openInventory'),
       onMenu: () => this.events.emit('openMenu'),
+      onMap: () => this.events.emit('openMap'),
       onKeyboardUsed: () => {
         if (this.usingTouch) {
           this.usingTouch = false;
@@ -170,17 +171,32 @@ export class GameScene extends Phaser.Scene {
     this.events.on('openMenu', () => {
       if (this.dying || this.scene.isActive('menu') || this.scene.isActive('credits')) return;
       if (this.scene.isActive('bonfire') || this.scene.isPaused('bonfire')) return;
-      // Esc / ≡ while the bag is open just closes the bag (InventoryScene handles its own Esc too)
+      // Esc / ≡ while the bag or the map is open just closes it (each scene handles its own Esc too)
       if (this.scene.isActive('inventory')) {
         (this.scene.get('inventory') as InventoryScene).close();
+        return;
+      }
+      if (this.scene.isActive('worldmap')) {
+        this.scene.stop('worldmap');
         return;
       }
       this.scene.launch('menu');
     });
     this.events.on('openInventory', () => {
       if (this.scene.isActive('bonfire') || this.scene.isPaused('bonfire')) return;
+      if (this.scene.isActive('worldmap')) this.scene.stop('worldmap');
       if (this.scene.isActive('inventory')) (this.scene.get('inventory') as InventoryScene).close();
       else if (!this.dying) this.scene.launch('inventory', { returnTo: null }); // Phaser reuses the last launch's data when none is given
+    });
+    this.events.on('openMap', () => {
+      if (this.scene.isActive('bonfire') || this.scene.isPaused('bonfire') || this.scene.isActive('menu') || this.scene.isActive('credits')) return;
+      if (this.scene.isActive('worldmap')) {
+        this.scene.stop('worldmap');
+        return;
+      }
+      if (this.dying || this.world.mapRegions.length === 0) return;
+      if (this.scene.isActive('inventory')) (this.scene.get('inventory') as InventoryScene).close();
+      this.scene.launch('worldmap');
     });
 
     this.scene.launch('hud');
@@ -755,6 +771,7 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('interactAvailable', false);
     this.events.emit('prompt', null);
     this.events.emit('rested', id);
+    this.scene.stop('worldmap');
     this.scene.launch('bonfire', { bonfireId: id });
   }
 
@@ -1046,6 +1063,7 @@ export class GameScene extends Phaser.Scene {
     if (this.dying) return;
     this.dying = true;
     this.collector.reset();
+    this.scene.stop('worldmap');
     // closing the app now must not undo the death: save the post-death world immediately
     this.syncWorld();
     this.deathWorld = playerDied(this.world, this.map);

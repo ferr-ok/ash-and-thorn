@@ -76,9 +76,11 @@ export class HudScene extends Phaser.Scene {
     this.touch = new TouchControls(this, this.gs.collector, this.gs.layout, {
       onMenu: () => this.gs.events.emit('openMenu'),
       onInventory: () => this.gs.events.emit('openInventory'),
+      onMap: () => this.gs.events.emit('openMap'),
       onTouchUsed: () => this.gs.setTouchMode(),
     });
     this.touch.setTouchMode(this.gs.layout.touch);
+    this.touch.setMapVisible(this.gs.world.mapRegions.length > 0);
     this.events.once('shutdown', () => this.touch.destroy());
     this.shownShards = this.gs.world.player.shards;
 
@@ -100,6 +102,7 @@ export class HudScene extends Phaser.Scene {
     });
     on('banner', (txt: string) => this.banner(txt));
     on('bossPhase2', () => this.pulseVignette());
+    on('worldChanged', () => this.touch.setMapVisible(this.gs.world.mapRegions.length > 0));
     this.onLayout(this.gs.layout);
   }
 

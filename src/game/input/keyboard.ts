@@ -4,6 +4,7 @@ import type { Button, InputCollector } from '../../core/input';
 export interface KeyboardHandlers {
   onInventory(): void;
   onMenu(): void;
+  onMap(): void;
   onKeyboardUsed(): void;
 }
 
@@ -16,7 +17,7 @@ export class KeyboardInput {
   constructor(private scene: Phaser.Scene, private collector: InputCollector, private handlers: KeyboardHandlers) {
     const kb = scene.input.keyboard!;
     kb.addCapture('SPACE,TAB,UP,DOWN,LEFT,RIGHT');
-    this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,R,Q,E,TAB,ESC') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.keys = kb.addKeys('W,A,S,D,UP,DOWN,LEFT,RIGHT,SPACE,SHIFT,R,Q,E,M,TAB,ESC') as Record<string, Phaser.Input.Keyboard.Key>;
     scene.input.mouse?.disableContextMenu();
 
     const bind = (key: string, button: Button) => {
@@ -29,6 +30,7 @@ export class KeyboardInput {
     bind('E', 'interact');
     this.keys.TAB.on('down', () => handlers.onInventory());
     this.keys.ESC.on('down', () => handlers.onMenu());
+    this.keys.M.on('down', () => handlers.onMap());
 
     scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       if (p.wasTouch) return;

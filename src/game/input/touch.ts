@@ -10,6 +10,7 @@ const MAX_TOUCHES = 4;
 export interface TouchHandlers {
   onMenu(): void;
   onInventory(): void;
+  onMap(): void;
   /** First touch of a session (or after keyboard use): switch the game into touch mode. */
   onTouchUsed(): void;
 }
@@ -22,6 +23,9 @@ const ACTION: Partial<Record<ButtonId, Button>> = {
   item: 'item',
   interact: 'interact',
 };
+
+/** Always-on corner buttons that also take mouse clicks (the map one once a fragment is found). */
+const CORNER = new Set<ButtonId>(['menu', 'bag', 'map']);
 
 interface ButtonView {
   spec: ButtonSpec;
@@ -44,6 +48,7 @@ export class TouchControls {
   private joyBase: Phaser.GameObjects.Graphics;
   private joyKnob: Phaser.GameObjects.Graphics;
   private interactVisible = false;
+  private mapVisible = false;
   private touchMode = false;
   private itemIcon: Phaser.GameObjects.Image;
   private itemCount: Phaser.GameObjects.Text;
@@ -93,23 +98,42 @@ export class TouchControls {
       const gfx = this.scene.add.graphics();
       const icon = this.scene.add.graphics();
       let zone: Phaser.GameObjects.Zone | undefined;
-      if (spec.id === 'menu' || spec.id === 'bag') {
+      if (CORNER.has(spec.id)) {
         // a real interactive object so mouse clicks don't fall through to the game scene as attacks
         zone = this.scene.add.zone(spec.x, spec.y, spec.r * 2, spec.r * 2).setInteractive(
           new Phaser.Geom.Circle(spec.r, spec.r, spec.r),
           Phaser.Geom.Circle.Contains,
         );
         zone.on('pointerup', (p: Phaser.Input.Pointer) => {
-          if (p.wasTouch) return;
-          if (spec.id === 'menu') this.handlers.onMenu();
-          else this.handlers.onInventory();
+          if (p.wasTouch || !this.visible(spec.id)) return;
+          this.corner(spec.id);
         });
       }
       this.buttons.set(spec.id, { spec, gfx, icon, zone });
     }
+    this.syncMapZone();
     this.itemIcon.setDepth(10);
     this.itemCount.setDepth(10).setFontSize(Math.round(13 * layout.scale));
     this.redraw();
+  }
+
+  setMapVisible(v: boolean): void {
+    if (this.mapVisible === v) return;
+    this.mapVisible = v;
+    this.syncMapZone();
+    this.redraw();
+  }
+
+  /** A hidden map button must not swallow clicks meant as attacks. */
+  private syncMapZone(): void {
+    const z = this.buttons.get('map')?.zone;
+    if (z?.input) z.input.enabled = this.mapVisible;
+  }
+
+  private corner(id: ButtonId): void {
+    if (id === 'menu') this.handlers.onMenu();
+    else if (id === 'bag') this.handlers.onInventory();
+    else if (id === 'map') this.handlers.onMap();
   }
 
   setInteractVisible(v: boolean): void {
@@ -133,7 +157,8 @@ export class TouchControls {
   }
 
   private visible(id: ButtonId): boolean {
-    if (id === 'menu' || id === 'bag') return true;
+    if (id === 'map') return this.mapVisible;
+    if (CORNER.has(id)) return true;
     if (!this.touchMode) return false;
     if (id === 'interact') return this.interactVisible;
     return true;
@@ -190,7 +215,7 @@ export class TouchControls {
     const now = this.scene.time.now;
     const id = this.hitButton(p.x, p.y);
     if (id) {
-      if (id === 'menu' || id === 'bag') {
+      if (CORNER.has(id)) {
         this.held.set(p.id, id);
         this.redraw();
         return;
@@ -235,8 +260,7 @@ export class TouchControls {
     const id = this.held.get(p.id);
     if (!id) return;
     this.held.delete(p.id);
-    if (id === 'menu') this.handlers.onMenu();
-    else if (id === 'bag') this.handlers.onInventory();
+    if (CORNER.has(id)) this.corner(id);
     else {
       const action = ACTION[id];
       if (action) this.collector.release(action, this.scene.time.now);
@@ -336,6 +360,14 @@ function drawIcon(g: Phaser.GameObjects.Graphics, id: ButtonId, x: number, y: nu
     }
     case 'menu': {
       for (const dy of [-7, 0, 7]) g.lineBetween(x - 10 * s, y + dy * s, x + 10 * s, y + dy * s);
+      break;
+    }
+    case 'map': {
+      // a folded sheet: three panels with a route line
+      g.strokeRect(x - 11 * s, y - 8 * s, 22 * s, 16 * s);
+      g.lineBetween(x - 4 * s, y - 8 * s, x - 4 * s, y + 8 * s);
+      g.lineBetween(x + 4 * s, y - 8 * s, x + 4 * s, y + 8 * s);
+      g.lineBetween(x - 8 * s, y + 3 * s, x + 8 * s, y - 3 * s);
       break;
     }
     case 'bag': {

@@ -41,7 +41,7 @@ export class MenuScene extends Phaser.Scene {
     // wait for the save, but never let a stuck cloud write trap the player in the menu
     await Promise.race([this.gs.saveNow(), new Promise((r) => setTimeout(r, SAVE_WAIT_MS))]);
     this.registry.set('savedWorld', this.gs.world);
-    for (const key of ['inventory', 'bonfire', 'credits', 'hud', 'game']) this.scene.stop(key);
+    for (const key of ['inventory', 'worldmap', 'bonfire', 'credits', 'hud', 'game']) this.scene.stop(key);
     this.scene.start('title');
   }
 
