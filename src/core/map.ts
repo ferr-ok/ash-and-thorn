@@ -45,6 +45,12 @@ export function inRect(t: Vec2, r: Rect): boolean {
   return t.x >= r.x && t.x < r.x + r.w && t.y >= r.y && t.y < r.y + r.h;
 }
 
+/** True when the whole circle is inside the boss arena: no part of it still touches the gate or the path behind it. */
+export function circleInsideArena(map: MapData, pos: Vec2, r: number): boolean {
+  const a = map.bossArena.rect;
+  return pos.x - r >= a.x * TILE && pos.x + r < (a.x + a.w) * TILE && pos.y - r >= a.y * TILE && pos.y + r < (a.y + a.h) * TILE;
+}
+
 export function reachableFrom(map: MapData, start: Vec2): Set<string> {
   const seen = new Set<string>();
   const queue: Vec2[] = [start];

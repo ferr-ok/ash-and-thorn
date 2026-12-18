@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { FOREST, isWalkable, reachableFrom, tileAt } from '../../src/core/map';
+import { FOREST, TILE, circleInsideArena, isWalkable, reachableFrom, tileAt } from '../../src/core/map';
 import { ENEMIES } from '../../src/core/enemies';
 import type { ItemId } from '../../src/core/items';
 
@@ -66,4 +66,15 @@ test('at least 10 ember in the map', () => {
 test('isWalkable', () => {
   expect(isWalkable(FOREST, { x: -1, y: 0 })).toBe(false);
   expect(isWalkable(FOREST, FOREST.playerStart)).toBe(true);
+});
+
+test('boss fight waits until the whole player circle is past the gate', () => {
+  const r = 12;
+  const gateTop = FOREST.bossArena.gateTile.y * TILE;
+  const x = FOREST.bossArena.gateTile.x * TILE + TILE / 2;
+  // centre already over the arena row, edge still on the gate tile: closing now would trap the player
+  expect(circleInsideArena(FOREST, { x, y: gateTop - 1 }, r)).toBe(false);
+  expect(circleInsideArena(FOREST, { x, y: gateTop - r }, r)).toBe(false);
+  expect(circleInsideArena(FOREST, { x, y: gateTop - r - 1 }, r)).toBe(true);
+  expect(circleInsideArena(FOREST, { x, y: gateTop + 20 }, r)).toBe(false);
 });

@@ -7,7 +7,7 @@ import { InputCollector } from '../../core/input';
 import { t } from '../../core/i18n';
 import { combinedMods, equip, useConsumable, type EquipSlot, type InventoryState } from '../../core/inventory';
 import type { ConsumableId, ItemId } from '../../core/items';
-import { FOREST, TILE, inRect, tileAt, tileCenter, tileOf, type MapData } from '../../core/map';
+import { FOREST, TILE, circleInsideArena, inRect, tileAt, tileCenter, tileOf, type MapData } from '../../core/map';
 import { PlayerFsm, type HitOutcome, type PlayerAction, type PlayerEvent } from '../../core/playerFsm';
 import { AutosaveScheduler, restoreRuntime } from '../../core/save/autosave';
 import { Stamina } from '../../core/stamina';
@@ -856,7 +856,8 @@ export class GameScene extends Phaser.Scene {
   private updateBoss(): void {
     const b = this.boss;
     if (!b || b.dead) return;
-    if (!this.gateClosed && !this.world.bossDefeated && !this.dying && this.inBossArena()) this.startBossFight();
+    // close the gate only once the player is fully through it, or they get shut inside the gate itself
+    if (!this.gateClosed && !this.world.bossDefeated && !this.dying && circleInsideArena(this.map, this.pos, PLAYER_RADIUS)) this.startBossFight();
     this.bossFx?.update();
     if (b.brain.phase === 2 && this.bossPhase === 1) {
       this.bossPhase = 2;
