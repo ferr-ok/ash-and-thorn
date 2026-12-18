@@ -51,13 +51,42 @@ test('light attack goes windup→active→recovery→idle and emits attackActive
   expect(h.stamina.value).toBeLessThanOrEqual(80 - sword.light.stamina + 1);
 });
 
-test('attack is committed: roll pressed early is ignored', () => {
+test('roll pressed during attack windup cancels the swing; attack stamina is not refunded', () => {
   const h = mk();
   h.press({ light: true });
+  h.run(40);
+  expect(h.fsm.phase).toBe('windup');
+  h.press({ roll: true });
+  expect(h.fsm.action).toBe('roll');
+  expect(h.stamina.value).toBeCloseTo(80 - sword.light.stamina - P.rollStamina, 0);
+  h.run(sword.light.windupMs + sword.light.activeMs);
+  expect(h.events.some((e) => e.type === 'attackActive')).toBe(false);
+});
+
+test('roll pressed during heavy windup cancels it too', () => {
+  const h = mk();
+  h.press({ heavy: true });
+  h.press({ roll: true });
+  expect(h.fsm.action).toBe('roll');
+});
+
+test('roll during the active phase is buffered, not cancelling', () => {
+  const h = mk();
+  h.press({ light: true });
+  h.run(sword.light.windupMs + 10);
+  expect(h.fsm.phase).toBe('active');
   h.press({ roll: true });
   expect(h.fsm.action).toBe('light');
-  h.run(1000);
-  expect(h.fsm.action).toBe('idle');
+});
+
+test('roll without stamina for it during windup leaves the swing running', () => {
+  const h = mk();
+  h.press({ light: true });
+  h.stamina.drain(h.stamina.value, h.time()); // any positive stamina allows an action, so "not enough" means empty
+  h.press({ roll: true });
+  expect(h.fsm.action).toBe('light');
+  h.run(sword.light.windupMs);
+  expect(h.events.some((e) => e.type === 'attackActive')).toBe(true);
 });
 
 test('movement during attack is ignored', () => {

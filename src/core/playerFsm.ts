@@ -148,7 +148,11 @@ export class PlayerFsm {
     if (!intent.sprint) this.sprintLocked = false;
     if (this.action !== 'sprint') this.stamina.update(dtMs, now, this.mods.staminaRegenMult);
 
-    if (!this.isFree()) {
+    const attacking = this.action === 'light' || this.action === 'heavy';
+    if (attacking && this.phase === 'windup' && intent.roll && this.start('roll', intent, now, events)) {
+      // a roll cancels a swing that has not landed yet; its stamina stays spent
+      this.buffered = null;
+    } else if (!this.isFree()) {
       this.captureBuffer(intent);
       this.advance(dtMs, events);
     }
